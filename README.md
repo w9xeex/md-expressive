@@ -3,7 +3,7 @@
 Нативное Android-приложение на **Kotlin + Jetpack Compose** для электронного дневника
 «БАРС.Web-Образование» Владимирской области (`дневник.образование33.рф`).
 
-Проект вдохновлён [mesh_expressive](https://github.com/ametistik1337/mesh_expressive).
+# Проект вдохновлён [mesh_expressive](https://github.com/ametistik1337/mesh_expressive).
 
 ## Возможности
 
@@ -96,7 +96,7 @@ Unit-тесты парсера ответов API и утилит дат/оце�
 > проект в путь только с латинскими буквами и запустите тесты там — сама сборка APK
 > в текущей папке работает.
 
-Установка на подключённый по USB телефон (включена отладка по USB):
+Установка на подключённый по USB телефон (должна быть включена отладка по USB):
 
 ```powershell
 adb install -r app\build\outputs\apk\debug\app-debug.apk
