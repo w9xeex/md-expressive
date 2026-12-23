@@ -1,0 +1,28 @@
+# Gradle / Android
+.gradle/
+.kotlin/
+build/
+app/build/
+local.properties
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Keystores and secrets
+*.keystore
+*.jks
+keystore.properties
+
+# Built APKs (публикуются в GitHub Releases, а не в исходниках)
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Локальные бэкапы и сохранённые страницы БАРС
+backup_*/
+БАРС.Web-Образование*.html
+БАРС.Web-Образование*_files/
+query

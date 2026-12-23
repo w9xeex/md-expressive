@@ -1,0 +1,979 @@
+package ru.bars33.diary.ui.screens
+
+import android.widget.Toast
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Assignment
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.EventBusy
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Room
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LargeTopAppBar
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberTopAppBarState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import ru.bars33.diary.data.DiaryDay
+import ru.bars33.diary.data.Lesson
+import ru.bars33.diary.data.applyHomeworkEdits
+import ru.bars33.diary.data.dayTitle
+import ru.bars33.diary.data.formatRoom
+import ru.bars33.diary.data.withoutImportantTalk
+import ru.bars33.diary.data.homeworkItems
+import ru.bars33.diary.data.relativeDayLabel
+import ru.bars33.diary.ui.AppViewModel
+import ru.bars33.diary.ui.LocalAppearance
+import ru.bars33.diary.ui.UiState
+import ru.bars33.diary.ui.components.ChildSelector
+import ru.bars33.diary.ui.components.DayChipRow
+import ru.bars33.diary.ui.components.EmptyState
+import ru.bars33.diary.ui.components.ErrorBanner
+import ru.bars33.diary.ui.components.GradeBadge
+import ru.bars33.diary.ui.components.LoadingState
+import ru.bars33.diary.ui.components.MetaText
+import ru.bars33.diary.ui.components.SectionHeader
+import ru.bars33.diary.ui.components.TextWithLinks
+import ru.bars33.diary.ui.components.WeekSwitcher
+import ru.bars33.diary.ui.components.pluralize
+import ru.bars33.diary.ui.components.subjectTone
+import java.time.LocalDate
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DiaryScreen(
+    state: UiState,
+    viewModel: AppViewModel,
+    listState: LazyListState = rememberLazyListState()
+) {
+    val colors = MaterialTheme.colorScheme
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
+    val user = state.user
+    val child = user?.children?.getOrNull(state.selectedChild) ?: user?.children?.firstOrNull()
+    val hasData = state.data.days.isNotEmpty()
+    var showHomeworkEditor by rememberSaveable { mutableStateOf(false) }
+    var showSchedule by rememberSaveable { mutableStateOf(false) }
+    val weekStart = state.weekStart
+    val weekEnd = weekStart.plusDays(6)
+    val selectedInWeek = !state.selectedDay.isBefore(weekStart) && !state.selectedDay.isAfter(weekEnd)
+    val selectedDate = if (selectedInWeek) state.selectedDay else weekStart
+
+    LaunchedEffect(weekStart, state.selectedDay) {
+        if (!selectedInWeek) viewModel.selectDay(weekStart)
+    }
+
+    Scaffold(
+        modifier = Modifier
+            .fillMaxSize()
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = Color.Transparent,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        topBar = {
+            LargeTopAppBar(
+                title = {
+                    Column {
+                        Text(
+                            text = if (showSchedule) "Расписание" else "Дневник",
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        val subtitle = when {
+                            state.isDemo -> "Демо-режим" + child?.name?.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+                            child != null -> listOf(child.name, child.school)
+                                .filter { it.isNotBlank() }
+                                .joinToString(" · ")
+                            else -> "Оценки и уроки"
+                        }
+                        if (subtitle.isNotBlank()) {
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                },
+                actions = {
+                    if (!showSchedule) {
+                        IconButton(
+                            onClick = { showHomeworkEditor = true },
+                            enabled = hasData
+                        ) {
+                            Icon(Icons.Rounded.Edit, contentDescription = "Изменить домашнее задание")
+                        }
+                    }
+                    if (state.isRefreshing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier
+                                .padding(end = 16.dp)
+                                .size(22.dp),
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        IconButton(
+                            onClick = viewModel::refresh,
+                            enabled = !state.isLoading
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = "Обновить")
+                        }
+                    }
+                },
+                scrollBehavior = scrollBehavior,
+                colors = TopAppBarDefaults.largeTopAppBarColors(
+                    containerColor = Color.Transparent,
+                    scrolledContainerColor = colors.surfaceContainer
+                )
+            )
+        }
+    ) { padding ->
+        when {
+            state.isLoading && !hasData -> LoadingState(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+                text = "Загружаем дневник…"
+            )
+
+            state.error != null && !hasData -> Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                ErrorBanner(message = state.error, onRetry = viewModel::refresh)
+                Spacer(Modifier.height(8.dp))
+                EmptyState(
+                    icon = Icons.Rounded.EventBusy,
+                    title = "Не удалось загрузить дневник",
+                    message = "Проверьте подключение к интернету и попробуйте ещё раз."
+                )
+            }
+
+            else -> Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = padding.calculateTopPadding())
+            ) {
+                DiaryModeSwitcher(
+                    showSchedule = showSchedule,
+                    onDiary = { showSchedule = false },
+                    onSchedule = { showSchedule = true }
+                )
+                val contentPadding = PaddingValues(0.dp)
+                if (showSchedule) {
+                    ScheduleContent(
+                        state = state,
+                        viewModel = viewModel,
+                        padding = contentPadding,
+                        selectedDate = selectedDate
+                    )
+                } else {
+                    DiaryContent(
+                        state = state,
+                        viewModel = viewModel,
+                        padding = contentPadding,
+                        listState = listState,
+                        selectedDate = selectedDate
+                    )
+                }
+            }
+        }
+    }
+
+    if (showHomeworkEditor || state.editHomeworkSubject != null) {
+        HomeworkEditorDialog(
+            state = state,
+            onEdit = viewModel::setHomeworkEdit,
+            onDismiss = {
+                showHomeworkEditor = false
+                viewModel.clearEditHomeworkTarget()
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DiaryModeSwitcher(
+    showSchedule: Boolean,
+    onDiary: () -> Unit,
+    onSchedule: () -> Unit
+) {
+    SingleChoiceSegmentedButtonRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, bottom = 4.dp)
+    ) {
+        SegmentedButton(
+            selected = !showSchedule,
+            onClick = onDiary,
+            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+            icon = {}
+        ) {
+            Text("Дневник", maxLines = 1)
+        }
+        SegmentedButton(
+            selected = showSchedule,
+            onClick = onSchedule,
+            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+            icon = {}
+        ) {
+            Text("Расписание", maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun DiaryContent(
+    state: UiState,
+    viewModel: AppViewModel,
+    padding: PaddingValues,
+    listState: LazyListState = rememberLazyListState(),
+    selectedDate: LocalDate = state.selectedDay
+) {
+    val colors = MaterialTheme.colorScheme
+    val appearance = LocalAppearance.current
+    val days = remember(state.data.days, state.homeworkEdits, appearance.hideImportantTalk) {
+        applyHomeworkEdits(state.data.days, state.homeworkEdits)
+            .map { it.withoutImportantTalk(appearance.hideImportantTalk) }
+            .sortedBy { it.date }
+    }
+    val daysByDate = remember(days) { days.associateBy { it.date } }
+    val selectedDay = daysByDate[selectedDate]
+    val children = state.user?.children.orEmpty()
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        state = listState,
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = padding.calculateTopPadding() + 4.dp,
+            bottom = 28.dp
+        ),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        if (children.size > 1) {
+            item(key = "child") {
+                ChildSelector(
+                    children = children,
+                    selectedIndex = state.selectedChild,
+                    onSelect = viewModel::selectChild
+                )
+            }
+        }
+
+        item(key = "week") {
+            WeekSwitcher(
+                weekStart = state.weekStart,
+                onPrevious = { viewModel.changeWeek(-1) },
+                onNext = { viewModel.changeWeek(1) },
+                onCurrent = viewModel::goToCurrentWeek
+            )
+        }
+
+        if (state.error != null) {
+            item(key = "error") {
+                ErrorBanner(message = state.error, onRetry = viewModel::refresh)
+            }
+        }
+
+        item(key = "day-chips") {
+            DayChipRow(
+                weekStart = state.weekStart,
+                selectedDate = selectedDate,
+                daysWithContent = remember(daysByDate) {
+                    daysByDate.filterValues { it.lessons.isNotEmpty() }.keys
+                },
+                onSelectDate = { viewModel.selectDay(it) },
+                showWeekends = !LocalAppearance.current.hideWeekends
+            )
+        }
+
+        item(key = "days-header") {
+            val daysWithLessons = days.count { it.lessons.isNotEmpty() }
+            SectionHeader(
+                title = "Уроки и оценки",
+                trailing = {
+                    if (daysWithLessons > 0) {
+                        Text(
+                            text = "$daysWithLessons ${pluralize(daysWithLessons, "день", "дня", "дней")} с уроками",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.onSurfaceVariant
+                        )
+                    }
+                }
+            )
+        }
+
+        if (days.isEmpty()) {
+            item(key = "days-empty") {
+                EmptyState(
+                    icon = Icons.Rounded.EventBusy,
+                    title = "На этой неделе нет данных",
+                    message = "Возможно, уроки ещё не добавлены или неделя выходная. Попробуйте выбрать другую неделю."
+                )
+            }
+        } else {
+            item(key = "selected-day-${selectedDate.toEpochDay()}") {
+                DaySection(
+                    day = selectedDay ?: DiaryDay(date = selectedDate),
+                    homeworkEdits = state.homeworkEdits,
+                    viewModel = viewModel
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DaySection(
+    day: DiaryDay,
+    homeworkEdits: Map<String, String>,
+    viewModel: AppViewModel
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = dayTitle(day.date),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    relativeDayLabel(day.date)?.let { relative ->
+                        Spacer(Modifier.width(8.dp))
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = colors.primaryContainer
+                        ) {
+                            Text(
+                                text = relative,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                }
+                if (day.lessons.isNotEmpty()) {
+                    val marksCount = day.lessons.sumOf { it.marks.size }
+                    val text = buildString {
+                        append(day.lessons.size)
+                        append(' ')
+                        append(pluralize(day.lessons.size, "урок", "урока", "уроков"))
+                        if (marksCount > 0) {
+                            append(" · ")
+                            append(marksCount)
+                            append(' ')
+                            append(pluralize(marksCount, "оценка", "оценки", "оценок"))
+                        }
+                    }
+                    Text(
+                        text = text,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        if (day.lessons.isEmpty()) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.large,
+                color = colors.surfaceContainerLow
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.EventBusy,
+                        contentDescription = null,
+                        tint = colors.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = day.kind?.takeIf { it.isNotBlank() } ?: "Уроков нет",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant
+                    )
+                }
+            }
+        } else {
+            val lessonSpacing = if (LocalAppearance.current.compactCards) 5.dp else 8.dp
+            Column(verticalArrangement = Arrangement.spacedBy(lessonSpacing)) {
+                day.lessons.sortedBy { it.number }.forEach { lesson ->
+                    LessonCard(
+                        lesson = lesson,
+                        dayKey = day.date.toEpochDay(),
+                        onEditHomework = { viewModel.selectLessonForEdit(day.date, lesson.id) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LessonCard(
+    lesson: Lesson,
+    dayKey: Long,
+    onEditHomework: () -> Unit
+) {
+    var expanded by rememberSaveable(dayKey, lesson.id) { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    val appearance = LocalAppearance.current
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    val tone = subjectTone(lesson.discipline)
+    val hasDetails = lesson.teacher.isNotBlank() ||
+        lesson.homework.isNotEmpty() ||
+        lesson.marks.any { it.description.isNotBlank() } ||
+        lesson.comment.isNotBlank() ||
+        lesson.attendance.isNotBlank()
+    val shape = RoundedCornerShape(appearance.cornerRadiusDp.dp)
+    val contentPadding = if (appearance.compactCards) 10.dp else 14.dp
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .clickable(enabled = hasDetails) { expanded = !expanded },
+        shape = shape,
+        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(contentPadding)
+        ) {
+            Row(verticalAlignment = Alignment.Top) {
+                Surface(
+                    shape = RoundedCornerShape(appearance.cornerRadiusDp.dp * 0.7f),
+                    color = tone.container,
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = lesson.number.toString(),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = tone.content
+                        )
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = lesson.discipline,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (appearance.showLessonTopics && lesson.topic.isNotBlank()) {
+                        Spacer(Modifier.height(2.dp))
+                        TextWithLinks(
+                            text = lesson.topic,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 2
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val time = listOf(lesson.startTime, lesson.endTime)
+                            .filter { it.isNotBlank() }
+                            .joinToString("–")
+                        if (time.isNotBlank()) {
+                            MetaText(icon = Icons.Rounded.Schedule, text = time)
+                            if (lesson.room.isNotBlank()) Spacer(Modifier.width(10.dp))
+                        }
+                        if (lesson.room.isNotBlank()) {
+                            MetaText(
+                                icon = Icons.Rounded.Room,
+                                text = formatRoom(lesson.room),
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                        }
+                    }
+                }
+                if (lesson.marks.isNotEmpty()) {
+                    Spacer(Modifier.width(8.dp))
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        lesson.marks.take(2).forEach { mark ->
+                            GradeBadge(mark.value)
+                        }
+                        if (lesson.marks.size > 2) {
+                            Text(
+                                text = "+${lesson.marks.size - 2}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (lesson.homework.isNotEmpty() || hasDetails) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (lesson.homework.isNotEmpty()) {
+                        Icon(
+                            imageVector = Icons.Rounded.Assignment,
+                            contentDescription = null,
+                            tint = colors.primary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = lesson.homework.first().replace('\n', ' '),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (hasDetails) {
+                            Spacer(Modifier.width(4.dp))
+                            IconButton(
+                                onClick = onEditHomework,
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Edit,
+                                    contentDescription = "Изменить домашнее задание",
+                                    tint = colors.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+                    if (hasDetails) {
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (expanded) "Свернуть" else "Подробнее",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.primary
+                        )
+                        Icon(
+                            imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            contentDescription = null,
+                            tint = colors.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
+            if (expanded && hasDetails) {
+                Spacer(Modifier.height(10.dp))
+                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
+                Spacer(Modifier.height(10.dp))
+                if (lesson.teacher.isNotBlank()) {
+                    MetaText(
+                        icon = Icons.Rounded.Person,
+                        text = lesson.teacher,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(6.dp))
+                }
+                if (lesson.marks.any { it.description.isNotBlank() }) {
+                    lesson.marks.forEach { mark ->
+                        Row(
+                            modifier = Modifier.padding(vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            GradeBadge(mark.value, size = 30.dp)
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = mark.description.ifBlank { "Оценка" },
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                }
+                lesson.comment.takeIf { it.isNotBlank() }?.let { comment ->
+                    TextWithLinks(
+                        text = comment,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(6.dp))
+                }
+                lesson.attendance.takeIf { it.isNotBlank() }?.let { attendance ->
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = colors.tertiaryContainer
+                    ) {
+                        Text(
+                            text = "Посещаемость: $attendance",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.onTertiaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                }
+                if (lesson.homework.isNotEmpty()) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = colors.surfaceContainerHigh
+                    ) {
+                        Column(Modifier.padding(12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Assignment,
+                                    contentDescription = null,
+                                    tint = colors.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "Домашнее задание",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = colors.primary,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            lesson.homework.forEach { homework ->
+                                Spacer(Modifier.height(6.dp))
+                                Row(verticalAlignment = Alignment.Top) {
+                                    TextWithLinks(
+                                        text = homework,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    IconButton(
+                                        onClick = {
+                                            clipboard.setText(AnnotatedString(homework))
+                                            Toast.makeText(
+                                                context,
+                                                "Домашнее задание скопировано",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        },
+                                        modifier = Modifier.size(30.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ContentCopy,
+                                            contentDescription = "Копировать домашнее задание",
+                                            tint = colors.onSurfaceVariant,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Диалог изменения домашнего задания: выбор предмета (по расписанию недели), выбор дня,
+ * ввод нового текста. Всё сохраняется только на этом устройстве.
+ */
+@Composable
+private fun HomeworkEditorDialog(
+    state: UiState,
+    onEdit: (key: String, text: String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val items = remember(state.data.days, state.homeworkEdits) {
+        homeworkItems(applyHomeworkEdits(state.data.days, state.homeworkEdits))
+    }
+    val subjects = remember(items, state.data.days) {
+        state.data.days
+            .flatMap { it.lessons }
+            .map { it.discipline }
+            .filter { it.isNotBlank() }
+            .distinct()
+    }
+    val subjectsWithHomework = remember(items) {
+        items.map { it.lesson.discipline }.filter { it.isNotBlank() }.distinct()
+    }
+    val dateFormatter = remember { java.time.format.DateTimeFormatter.ofPattern("d MMMM", ru.bars33.diary.data.RU_LOCALE) }
+
+    val preselectSubject = state.editHomeworkSubject
+    val preselectDate = state.editHomeworkDate
+    var subject by remember(preselectSubject) {
+        mutableStateOf(
+            preselectSubject?.takeIf { it in subjects }
+                ?: subjectsWithHomework.firstOrNull()
+                ?: subjects.firstOrNull().orEmpty()
+        )
+    }
+    var dateText by remember(preselectDate) { mutableStateOf(preselectDate.orEmpty()) }
+
+    val datesForSubject = remember(subject, state.data.days) {
+        state.data.days
+            .filter { day -> day.lessons.any { it.discipline == subject && it.homework.isNotEmpty() } }
+            .map { it.date }
+            .sorted()
+    }
+    val selectedDate = remember(subject, dateText, datesForSubject) {
+        datesForSubject.firstOrNull { it.toString() == dateText } ?: datesForSubject.firstOrNull()
+    }
+    val matches = remember(items, subject, selectedDate) {
+        items.filter { it.lesson.discipline == subject && (selectedDate == null || it.date == selectedDate) }
+    }
+    val match = matches.firstOrNull()
+    val hasEditsInWeek = state.homeworkEdits.isNotEmpty()
+    // Текст подставляется для выбранного предмета/дня и сбрасывается при их смене.
+    var text by remember(match?.key, match?.text) { mutableStateOf(match?.text.orEmpty()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Домашнее задание") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+            ) {
+                val colors = MaterialTheme.colorScheme
+                Text(
+                    text = "Выберите предмет и день, затем измените текст. Изменения видны только на этом устройстве.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(10.dp))
+                if (subjects.isEmpty()) {
+                    Text(
+                        text = "Нет предметов на этой неделе.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                } else {
+                    Text(
+                        text = "Предмет",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 128.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        subjects.forEach { entry ->
+                            val selected = entry == subject
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        subject = entry
+                                        dateText = ""
+                                    },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.secondaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerLow
+                                }
+                            ) {
+                                Text(
+                                    text = entry,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                                )
+                            }
+                        }
+                    }
+                    if (datesForSubject.isNotEmpty()) {
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            text = "День",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            datesForSubject.forEach { date ->
+                                val selected = date == selectedDate
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            dateText = date.toString()
+                                        },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.secondaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerLow
+                                    }
+                                ) {
+                                    Text(
+                                        text = date.format(dateFormatter).replaceFirstChar { it.uppercase() },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = "Текст задания",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedTextField(
+                        value = text,
+                        onValueChange = { text = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 3,
+                        maxLines = 6,
+                        shape = RoundedCornerShape(14.dp),
+                        placeholder = { Text("Например: № 12, стр. 45") }
+                    )
+                    if (match != null && state.homeworkEdits[match.key] != null) {
+                        Spacer(Modifier.height(6.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "Локальная правка",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.primary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                onClick = { onEdit(match.key, "") },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                            ) {
+                                Text("Сбросить", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                    if (hasEditsInWeek) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "Правки этой недели: ${state.homeworkEdits.size}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    if (match != null) onEdit(match.key, text.trim())
+                    onDismiss()
+                },
+                enabled = match != null && text.isNotBlank()
+            ) {
+                Text("Сохранить")
+            }
+        },
+        dismissButton = {
+            Row {
+                if (match != null && state.homeworkEdits[match.key] != null) {
+                    TextButton(onClick = {
+                        onEdit(match.key, "")
+                        onDismiss()
+                    }) {
+                        Text("Сбросить")
+                    }
+                }
+                TextButton(onClick = onDismiss) {
+                    Text("Отмена")
+                }
+            }
+        },
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = MaterialTheme.shapes.extraLarge
+    )
+}
