@@ -67,10 +67,20 @@ import ru.bars33.diary.ui.screens.ProgressScreen
 import ru.bars33.diary.ui.theme.Bars33Theme
 
 @Composable
-fun BarsApp(viewModel: AppViewModel = viewModel()) {
+fun BarsApp(
+    viewModel: AppViewModel = viewModel(),
+    openToday: Boolean = false,
+    onOpenTodayHandled: () -> Unit = {}
+) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     LaunchedEffect(state.phase) {
         if (state.phase == Phase.MAIN) viewModel.autoCheckUpdates()
+    }
+    LaunchedEffect(openToday, state.phase) {
+        if (openToday && state.phase == Phase.MAIN) {
+            viewModel.openToday()
+            onOpenTodayHandled()
+        }
     }
     val systemDark = isSystemInDarkTheme()
     val darkTheme = when (state.themeMode) {
@@ -83,6 +93,7 @@ fun BarsApp(viewModel: AppViewModel = viewModel()) {
     val density = LocalDensity.current
     CompositionLocalProvider(
         LocalAppearance provides appearance,
+        LocalSubjectColors provides state.subjectColors,
         LocalDensity provides Density(
             density = density.density,
             fontScale = density.fontScale * appearance.fontScale
@@ -100,8 +111,9 @@ fun BarsApp(viewModel: AppViewModel = viewModel()) {
                     Phase.MAIN -> MainScreen(state = state, viewModel = viewModel)
                 }
             }
+            // Диалог внутри Bars33Theme: использует ту же ColorScheme (динамическую/кастомную).
+            UpdateDialog(state = state, viewModel = viewModel)
         }
-        UpdateDialog(state = state, viewModel = viewModel)
     }
 }
 
@@ -161,15 +173,25 @@ private fun MainScreen(state: UiState, viewModel: AppViewModel) {
     // сначала гаснет текущая вкладка, затем показывается новая.
     var displayedTab by remember { mutableStateOf(state.tab) }
     val contentAlpha = remember { Animatable(1f) }
-    val halfMs = (state.appearance.animationSpeed.durationMs / 2).coerceAtLeast(1)
-    LaunchedEffect(state.tab) {
+    val animationDurationMs = state.appearance.animationSpeed.durationMs
+    val halfMs = (animationDurationMs / 2).coerceAtLeast(1)
+    LaunchedEffect(state.tab, animationDurationMs) {
         if (state.tab != displayedTab) {
-            contentAlpha.animateTo(0f, tween(durationMillis = halfMs))
-            displayedTab = state.tab
-            contentAlpha.animateTo(1f, tween(durationMillis = halfMs))
+            if (animationDurationMs <= 0) {
+                displayedTab = state.tab
+                contentAlpha.snapTo(1f)
+            } else {
+                contentAlpha.animateTo(0f, tween(durationMillis = halfMs))
+                displayedTab = state.tab
+                contentAlpha.animateTo(1f, tween(durationMillis = halfMs))
+            }
         } else if (contentAlpha.value < 1f) {
             // Быстрое переключение туда-обратно: возвращаем видимость текущей вкладки.
-            contentAlpha.animateTo(1f, tween(durationMillis = halfMs))
+            if (animationDurationMs <= 0) {
+                contentAlpha.snapTo(1f)
+            } else {
+                contentAlpha.animateTo(1f, tween(durationMillis = halfMs))
+            }
         }
     }
 

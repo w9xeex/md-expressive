@@ -1,9 +1,11 @@
 package ru.bars33.diary.ui.components
 
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -54,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import ru.bars33.diary.ui.LocalAppearance
 import ru.bars33.diary.ui.MainTab
 import ru.bars33.diary.ui.nearestTabIndex
 import kotlin.math.roundToInt
@@ -81,6 +84,7 @@ fun FloatingNavBar(
     val haptics = LocalHapticFeedback.current
     // Цвета берутся из темы: панель подстраивается под динамическую палитру Material You
     // и под выбранную светлую/тёмную тему.
+    val durationMs = LocalAppearance.current.animationSpeed.durationMs
     val colors = MaterialTheme.colorScheme
     val panelColor = colors.surfaceContainerHigh
     val indicatorColor = colors.secondaryContainer
@@ -118,16 +122,22 @@ fun FloatingNavBar(
             mutableFloatStateOf(itemWidth * (selectedTabIndex + 0.5f))
         }
 
-        LaunchedEffect(displayIndex, dragging, widthPx) {
+        LaunchedEffect(displayIndex, dragging, widthPx, durationMs) {
             if (!dragging) {
-                animate(
-                    initialValue = indicatorCenter,
-                    targetValue = itemWidth * (displayIndex + 0.5f),
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMediumLow
-                    )
-                ) { value, _ -> indicatorCenter = value }
+                val target = itemWidth * (displayIndex + 0.5f)
+                if (durationMs <= 0) {
+                    // Скорость анимаций = 0 → индикатор переезжает мгновенно.
+                    indicatorCenter = target
+                } else {
+                    animate(
+                        initialValue = indicatorCenter,
+                        targetValue = target,
+                        animationSpec = tween(
+                            durationMillis = durationMs,
+                            easing = FastOutSlowInEasing
+                        )
+                    ) { value, _ -> indicatorCenter = value }
+                }
             }
         }
 

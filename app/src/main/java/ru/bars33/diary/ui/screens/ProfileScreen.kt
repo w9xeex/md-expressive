@@ -1,7 +1,17 @@
 package ru.bars33.diary.ui.screens
 
 import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +38,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.ColorLens
 import androidx.compose.material.icons.rounded.ExitToApp
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Palette
@@ -48,6 +59,7 @@ import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -62,19 +74,24 @@ import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import ru.bars33.diary.data.Child
 import ru.bars33.diary.data.UserInfo
+import ru.bars33.diary.data.colorToHex
 import ru.bars33.diary.data.initialsOf
 import ru.bars33.diary.ui.AnimationSpeed
 import ru.bars33.diary.ui.AppViewModel
@@ -84,6 +101,8 @@ import ru.bars33.diary.ui.components.ChildSelector
 import ru.bars33.diary.ui.components.ErrorBanner
 import ru.bars33.diary.ui.components.LoadingState
 import ru.bars33.diary.ui.components.SectionHeader
+import ru.bars33.diary.ui.components.SubjectColorPicker
+import ru.bars33.diary.ui.components.subjectTone
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -100,6 +119,12 @@ fun ProfileScreen(
     val user = state.user
     val child = user?.children?.getOrNull(state.selectedChild) ?: user?.children?.firstOrNull()
     val supportsDynamic = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) viewModel.setAvatarFromUri(uri)
+    }
+    val pickAvatar: () -> Unit = {
+        avatarPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
 
     Scaffold(
         modifier = Modifier
@@ -151,7 +176,14 @@ fun ProfileScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item(key = "header") {
-                    ProfileHeader(user = user, child = child, isDemo = state.isDemo)
+                    ProfileHeader(
+                        user = user,
+                        child = child,
+                        isDemo = state.isDemo,
+                        avatarPath = state.avatarPath,
+                        onPickAvatar = pickAvatar,
+                        onRemoveAvatar = viewModel::removeAvatar
+                    )
                 }
                 if (user.children.size > 1) {
                     item(key = "child") {
@@ -168,14 +200,40 @@ fun ProfileScreen(
                     }
                 }
                 item(key = "appearance-header") {
-                    SectionHeader(title = "Оформление")
+                    CollapsibleSectionHeader(
+                        title = "Оформление",
+                        expanded = state.appearanceExpanded,
+                        onClick = { viewModel.setAppearanceExpanded(!state.appearanceExpanded) }
+                    )
                 }
                 item(key = "appearance") {
-                    AppearanceCard(
-                        state = state,
-                        viewModel = viewModel,
-                        supportsDynamic = supportsDynamic
+                    AnimatedVisibility(
+                        visible = state.appearanceExpanded,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
+                        AppearanceCard(
+                            state = state,
+                            viewModel = viewModel,
+                            supportsDynamic = supportsDynamic
+                        )
+                    }
+                }
+                item(key = "extra-header") {
+                    CollapsibleSectionHeader(
+                        title = "Дополнительно",
+                        expanded = state.extraExpanded,
+                        onClick = { viewModel.setExtraExpanded(!state.extraExpanded) }
                     )
+                }
+                item(key = "extra") {
+                    AnimatedVisibility(
+                        visible = state.extraExpanded,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
+                        ExtraSettingsCard(state = state, viewModel = viewModel)
+                    }
                 }
                 item(key = "account-header") {
                     SectionHeader(title = "Аккаунт")
@@ -193,7 +251,7 @@ fun ProfileScreen(
                 }
                 item(key = "footer") {
                     Text(
-                        text = "МД Expressive · версия 1.5.0",
+                        text = "МД Expressive · версия 1.5.1",
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -222,8 +280,20 @@ fun ProfileScreen(
 }
 
 @Composable
-private fun ProfileHeader(user: UserInfo, child: Child?, isDemo: Boolean) {
+private fun ProfileHeader(
+    user: UserInfo,
+    child: Child?,
+    isDemo: Boolean,
+    avatarPath: String?,
+    onPickAvatar: () -> Unit,
+    onRemoveAvatar: () -> Unit
+) {
     val colors = MaterialTheme.colorScheme
+    val avatarBitmap = remember(avatarPath) {
+        avatarPath?.let { path ->
+            runCatching { android.graphics.BitmapFactory.decodeFile(path) }.getOrNull()
+        }
+    }
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.extraLarge,
@@ -239,15 +309,25 @@ private fun ProfileHeader(user: UserInfo, child: Child?, isDemo: Boolean) {
                     modifier = Modifier
                         .size(68.dp)
                         .clip(CircleShape)
-                        .background(colors.primary),
+                        .background(colors.primary)
+                        .clickable(onClick = onPickAvatar),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = initialsOf(user.fio),
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.onPrimary
-                    )
+                    if (avatarBitmap != null) {
+                        Image(
+                            bitmap = avatarBitmap.asImageBitmap(),
+                            contentDescription = "Аватар",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Text(
+                            text = initialsOf(user.fio),
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.onPrimary
+                        )
+                    }
                 }
                 Spacer(Modifier.width(16.dp))
                 Column(Modifier.weight(1f)) {
@@ -297,6 +377,18 @@ private fun ProfileHeader(user: UserInfo, child: Child?, isDemo: Boolean) {
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.onPrimaryContainer.copy(alpha = 0.85f)
                     )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onPickAvatar) {
+                    Text(if (avatarBitmap == null) "Выбрать фото" else "Изменить фото")
+                }
+                if (avatarBitmap != null) {
+                    Spacer(Modifier.width(4.dp))
+                    TextButton(onClick = onRemoveAvatar) {
+                        Text("Убрать аватар")
+                    }
                 }
             }
         }
@@ -429,16 +521,32 @@ private fun AppearanceCard(
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
-            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
-            Spacer(Modifier.height(16.dp))
-            Text(
-                text = "Дополнительно",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(Modifier.height(4.dp))
+        }
+    }
+}
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ExtraSettingsCard(state: UiState, viewModel: AppViewModel) {
+    val colors = MaterialTheme.colorScheme
+    var colorDialogSubject by remember { mutableStateOf<String?>(null) }
+    val subjects = remember(state.data.days, state.subjectColors) {
+        (state.data.days.flatMap { it.lessons }.map { it.discipline } + state.subjectColors.keys)
+            .filter { it.isNotBlank() }
+            .distinct()
+            .sorted()
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp)
+        ) {
             SettingSwitchRow(
                 title = "Плавающая панель навигации",
                 subtitle = "Капсула внизу экрана с перетаскиваемым индикатором",
@@ -512,7 +620,187 @@ private fun AppearanceCard(
                 checked = state.appearance.hideImportantTalk,
                 onCheckedChange = viewModel::setHideImportantTalk
             )
+
+            Spacer(Modifier.height(12.dp))
+            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
+            Spacer(Modifier.height(12.dp))
+
+            Text(
+                text = "Цвета предметов",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = "Свои цвета для предметов; цвета оценок 5/4/3/2 не меняются",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant
+            )
+            Spacer(Modifier.height(6.dp))
+            if (subjects.isEmpty()) {
+                Text(
+                    text = "Предметы появятся после загрузки дневника.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant
+                )
+            } else {
+                subjects.forEach { subject ->
+                    val custom = state.subjectColors[subject]
+                    val tone = subjectTone(subject)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { colorDialogSubject = subject }
+                            .padding(vertical = 8.dp, horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(tone.container)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = subject,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = custom?.let { colorToHex(it).uppercase() } ?: "по умолчанию",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.onSurfaceVariant
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = colors.onSurfaceVariant
+                        )
+                    }
+                }
+                if (state.subjectColors.isNotEmpty()) {
+                    TextButton(onClick = viewModel::resetAllSubjectColors) {
+                        Text("Сбросить все цвета предметов")
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
+            Spacer(Modifier.height(12.dp))
+
+            Text(
+                text = "Правки домашних заданий",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = "Локальные правки хранятся только на этом устройстве",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = viewModel::clearAllHomeworkEdits,
+                enabled = state.homeworkEdits.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Text("Сбросить все правки Д/З (${state.homeworkEdits.size})")
+            }
+
+            Spacer(Modifier.height(12.dp))
+            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
+            Spacer(Modifier.height(12.dp))
+
+            Text(
+                text = "Виджет",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = "Тексты для состояний виджета на рабочем столе",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = state.widgetAfterSchoolText,
+                onValueChange = viewModel::setWidgetAfterSchoolText,
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Когда уроки кончились") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp)
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = state.widgetWeekendText,
+                onValueChange = viewModel::setWidgetWeekendText,
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Когда выходной") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp)
+            )
         }
+    }
+
+    val dialogSubject = colorDialogSubject
+    if (dialogSubject != null) {
+        AlertDialog(
+            onDismissRequest = { colorDialogSubject = null },
+            title = { Text("Цвет предмета") },
+            text = {
+                SubjectColorPicker(
+                    subject = dialogSubject,
+                    selectedColor = state.subjectColors[dialogSubject],
+                    onPick = { viewModel.setSubjectColor(dialogSubject, it) },
+                    onReset = { viewModel.resetSubjectColor(dialogSubject) }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { colorDialogSubject = null }) {
+                    Text("Готово")
+                }
+            },
+            containerColor = colors.surfaceContainerHigh,
+            shape = MaterialTheme.shapes.extraLarge
+        )
+    }
+}
+
+@Composable
+private fun CollapsibleSectionHeader(
+    title: String,
+    expanded: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val angle by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        label = "sectionChevron"
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.weight(1f)
+        )
+        Icon(
+            imageVector = Icons.Rounded.ExpandMore,
+            contentDescription = if (expanded) "Свернуть" else "Развернуть",
+            tint = colors.onSurfaceVariant,
+            modifier = Modifier.graphicsLayer { rotationZ = angle }
+        )
     }
 }
 
@@ -765,7 +1053,7 @@ private fun ActionsCard(
                                 state.updateDownloading -> "Скачивание… ${state.updateProgress}%"
                                 state.updateChecking -> "Проверяем…"
                                 state.updateReady -> "Обновление скачано — нажмите, чтобы установить"
-                                else -> "Текущая версия 1.5.0 · обновления с GitHub"
+                                else -> "Текущая версия 1.5.1 · обновления с GitHub"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant
@@ -809,7 +1097,7 @@ private fun ActionsCard(
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "Версия 1.5.0 · Material Design 3",
+                        text = "Версия 1.5.1 · Material Design 3",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant
                     )
@@ -907,7 +1195,7 @@ private fun AboutDialog(onDismiss: () -> Unit) {
         text = {
             Column {
                 Text(
-                    text = "Версия 1.5.0 · Material Design 3",
+                    text = "Версия 1.5.1 · Material Design 3",
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold
                 )

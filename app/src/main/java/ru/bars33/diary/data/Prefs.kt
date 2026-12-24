@@ -89,6 +89,46 @@ class AppPrefs(context: Context) {
             putStringSet(KEY_HOMEWORK_EDITS, value.map { "${it.key}|${it.value}" }.toSet())
         }.apply()
 
+    /** Пользовательские цвета предметов: предмет → цвет в формате #RRGGBB. */
+    var subjectColors: Map<String, String>
+        get() = sp.getStringSet(KEY_SUBJECT_COLORS, emptySet()).orEmpty()
+            .mapNotNull { entry ->
+                val index = entry.indexOf('|')
+                if (index <= 0) null else entry.substring(0, index) to entry.substring(index + 1)
+            }
+            .toMap()
+        set(value) = sp.edit().apply {
+            putStringSet(KEY_SUBJECT_COLORS, value.map { "${it.key}|${it.value}" }.toSet())
+        }.apply()
+
+    /** Путь к локально сохранённой аватарке (файл во внутренней памяти приложения). */
+    var avatarPath: String
+        get() = sp.getString(KEY_AVATAR_PATH, "").orEmpty()
+        set(value) = sp.edit().putString(KEY_AVATAR_PATH, value).apply()
+
+    /** Свёрнутость секций профиля (запоминается между запусками). */
+    var appearanceExpanded: Boolean
+        get() = sp.getBoolean(KEY_APPEARANCE_EXPANDED, true)
+        set(value) = sp.edit().putBoolean(KEY_APPEARANCE_EXPANDED, value).apply()
+
+    var extraExpanded: Boolean
+        get() = sp.getBoolean(KEY_EXTRA_EXPANDED, true)
+        set(value) = sp.edit().putBoolean(KEY_EXTRA_EXPANDED, value).apply()
+
+    /** Тексты виджета для состояния «уроки кончились» и «выходной». */
+    var widgetAfterSchoolText: String
+        get() = sp.getString(KEY_WIDGET_AFTER_SCHOOL, "Уроки закончились").orEmpty()
+        set(value) = sp.edit().putString(KEY_WIDGET_AFTER_SCHOOL, value).apply()
+
+    var widgetWeekendText: String
+        get() = sp.getString(KEY_WIDGET_WEEKEND, "Выходной").orEmpty()
+        set(value) = sp.edit().putString(KEY_WIDGET_WEEKEND, value).apply()
+
+    /** Снимок расписания недели (JSON) для виджета. */
+    var widgetSnapshot: String
+        get() = sp.getString(KEY_WIDGET_SNAPSHOT, "").orEmpty()
+        set(value) = sp.edit().putString(KEY_WIDGET_SNAPSHOT, value).apply()
+
     private companion object {
         const val KEY_COOKIE = "cookie_header"
         const val KEY_CSRF = "csrf_token"
@@ -107,5 +147,12 @@ class AppPrefs(context: Context) {
         const val KEY_FLOATING_NAV = "floating_nav_bar"
         const val KEY_AUTO_UPDATE = "auto_update_check"
         const val KEY_LAST_UPDATE_CHECK = "last_update_check_at"
+        const val KEY_SUBJECT_COLORS = "subject_colors"
+        const val KEY_AVATAR_PATH = "avatar_path"
+        const val KEY_APPEARANCE_EXPANDED = "profile_appearance_expanded"
+        const val KEY_EXTRA_EXPANDED = "profile_extra_expanded"
+        const val KEY_WIDGET_AFTER_SCHOOL = "widget_after_school_text"
+        const val KEY_WIDGET_WEEKEND = "widget_weekend_text"
+        const val KEY_WIDGET_SNAPSHOT = "widget_snapshot"
     }
 }

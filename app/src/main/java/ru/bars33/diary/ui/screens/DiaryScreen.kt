@@ -1,6 +1,7 @@
 package ru.bars33.diary.ui.screens
 
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -119,6 +120,13 @@ fun DiaryScreen(
 
     LaunchedEffect(weekStart, state.selectedDay) {
         if (!selectedInWeek) viewModel.selectDay(weekStart)
+    }
+    // Подсветка урока после перехода из «Успеваемости» гаснет через несколько секунд.
+    LaunchedEffect(state.highlightLessonId, state.highlightLessonDate) {
+        if (state.highlightLessonId != null) {
+            kotlinx.coroutines.delay(4000)
+            viewModel.clearHighlight()
+        }
     }
 
     Scaffold(
@@ -305,6 +313,15 @@ private fun DiaryContent(
     val selectedDay = daysByDate[selectedDate]
     val children = state.user?.children.orEmpty()
 
+    // Переход из оценки: прокручиваем к карточке выбранного дня.
+    LaunchedEffect(state.highlightLessonId, state.highlightLessonDate) {
+        if (state.highlightLessonId != null) {
+            val itemsBefore = (if (children.size > 1) 1 else 0) + 1 +
+                (if (state.error != null) 1 else 0) + 1 + 1
+            runCatching { listState.animateScrollToItem(itemsBefore) }
+        }
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         state = listState,
@@ -382,7 +399,9 @@ private fun DiaryContent(
                 DaySection(
                     day = selectedDay ?: DiaryDay(date = selectedDate),
                     homeworkEdits = state.homeworkEdits,
-                    viewModel = viewModel
+                    viewModel = viewModel,
+                    highlightDate = state.highlightLessonDate,
+                    highlightLessonId = state.highlightLessonId
                 )
             }
         }
@@ -393,7 +412,9 @@ private fun DiaryContent(
 private fun DaySection(
     day: DiaryDay,
     homeworkEdits: Map<String, String>,
-    viewModel: AppViewModel
+    viewModel: AppViewModel,
+    highlightDate: LocalDate? = null,
+    highlightLessonId: String? = null
 ) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth()) {
@@ -478,6 +499,7 @@ private fun DaySection(
                     LessonCard(
                         lesson = lesson,
                         dayKey = day.date.toEpochDay(),
+                        highlighted = day.date == highlightDate && lesson.id == highlightLessonId,
                         onEditHomework = { viewModel.selectLessonForEdit(day.date, lesson.id) }
                     )
                 }
@@ -490,6 +512,7 @@ private fun DaySection(
 private fun LessonCard(
     lesson: Lesson,
     dayKey: Long,
+    highlighted: Boolean = false,
     onEditHomework: () -> Unit
 ) {
     var expanded by rememberSaveable(dayKey, lesson.id) { mutableStateOf(false) }
@@ -512,7 +535,10 @@ private fun LessonCard(
             .clip(shape)
             .clickable(enabled = hasDetails) { expanded = !expanded },
         shape = shape,
-        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow)
+        border = if (highlighted) BorderStroke(2.dp, colors.primary) else null,
+        colors = CardDefaults.cardColors(
+            containerColor = if (highlighted) colors.surfaceContainerHigh else colors.surfaceContainerLow
+        )
     ) {
         Column(
             modifier = Modifier
@@ -804,7 +830,10 @@ private fun HomeworkEditorDialog(
         items.filter { it.lesson.discipline == subject && (selectedDate == null || it.date == selectedDate) }
     }
     val match = matches.firstOrNull()
-    val hasEditsInWeek = state.homeworkEdits.isNotEmpty()
+    // Исходный текст с сервера (без локальных правок) — для показа и сброса.
+    val originalItems = remember(state.data.days) { homeworkItems(state.data.days) }
+    val originalMatch = originalItems.firstOrNull { it.key == match?.key }
+    val editsInWeek = state.homeworkEdits.count { (key, _) -> items.any { it.key == key } }
     // Текст подставляется для выбранного предмета/дня и сбрасывается при их смене.
     var text by remember(match?.key, match?.text) { mutableStateOf(match?.text.orEmpty()) }
 
@@ -919,27 +948,52 @@ private fun HomeworkEditorDialog(
                         shape = RoundedCornerShape(14.dp),
                         placeholder = { Text("Например: № 12, стр. 45") }
                     )
-                    if (match != null && state.homeworkEdits[match.key] != null) {
-                        Spacer(Modifier.height(6.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "Локальная правка",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.primary,
-                                modifier = Modifier.weight(1f)
-                            )
-                            TextButton(
-                                onClick = { onEdit(match.key, "") },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                            ) {
-                                Text("Сбросить", style = MaterialTheme.typography.labelSmall)
+                    if (match != null && originalMatch != null) {
+                        val edited = state.homeworkEdits[match.key] != null
+                        Spacer(Modifier.height(10.dp))
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow
+                        ) {
+                            Column(Modifier.padding(12.dp)) {
+                                if (edited) {
+                                    Text(
+                                        text = "Изменено локально",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.primary
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                }
+                                Text(
+                                    text = "Исходный текст",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = originalMatch.text,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                TextButton(
+                                    onClick = {
+                                        onEdit(match.key, "")
+                                        text = originalMatch.text
+                                    },
+                                    enabled = edited,
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                ) {
+                                    Text("Сбросить к исходному")
+                                }
                             }
                         }
                     }
-                    if (hasEditsInWeek) {
+                    if (editsInWeek > 0) {
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "Правки этой недели: ${state.homeworkEdits.size}",
+                            text = "Правки этой недели: $editsInWeek",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -959,18 +1013,8 @@ private fun HomeworkEditorDialog(
             }
         },
         dismissButton = {
-            Row {
-                if (match != null && state.homeworkEdits[match.key] != null) {
-                    TextButton(onClick = {
-                        onEdit(match.key, "")
-                        onDismiss()
-                    }) {
-                        Text("Сбросить")
-                    }
-                }
-                TextButton(onClick = onDismiss) {
-                    Text("Отмена")
-                }
+            TextButton(onClick = onDismiss) {
+                Text("Отмена")
             }
         },
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,

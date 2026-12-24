@@ -1,5 +1,7 @@
 package ru.bars33.diary.ui.screens
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -20,14 +23,14 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.EventBusy
 import androidx.compose.material.icons.rounded.EventNote
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Room
-import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -37,15 +40,19 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,13 +70,18 @@ import androidx.compose.ui.unit.dp
 import ru.bars33.diary.data.DiaryDay
 import ru.bars33.diary.data.Mark
 import ru.bars33.diary.data.SubjectAverage
+import ru.bars33.diary.data.SubjectMark
 import ru.bars33.diary.data.TotalsInfo
+import ru.bars33.diary.data.applyHomeworkEdits
+import ru.bars33.diary.data.collectSubjectMarks
 import ru.bars33.diary.data.dayTitle
 import ru.bars33.diary.data.formatRoom
 import ru.bars33.diary.data.markNumber
+import ru.bars33.diary.data.mergeDiaryDays
 import ru.bars33.diary.data.withoutImportantTalk
 import ru.bars33.diary.ui.AppViewModel
 import ru.bars33.diary.ui.LocalAppearance
+import ru.bars33.diary.ui.LocalSubjectColors
 import ru.bars33.diary.ui.ProgressMode
 import ru.bars33.diary.ui.UiState
 import ru.bars33.diary.ui.components.ChildSelector
@@ -79,6 +91,7 @@ import ru.bars33.diary.ui.components.ErrorBanner
 import ru.bars33.diary.ui.components.GradeBadge
 import ru.bars33.diary.ui.components.LoadingState
 import ru.bars33.diary.ui.components.MetaText
+import ru.bars33.diary.ui.components.SubjectColorPicker
 import ru.bars33.diary.ui.components.TextWithLinks
 import ru.bars33.diary.ui.components.WeekSwitcher
 import ru.bars33.diary.ui.components.formatAverage
@@ -221,9 +234,12 @@ private fun ProgressContent(
     val subjects = remember(averages, state.progressMode) {
         if (state.progressMode == ProgressMode.TOTALS) emptyList() else averages
     }
-    val today = LocalDate.now()
+    var sheetSubject by rememberSaveable { mutableStateOf<String?>(null) }
 
-    androidx.compose.runtime.LaunchedEffect(weekStart, state.selectedDay, state.progressMode) {
+    LaunchedEffect(state.selectedChild, state.isDemo) {
+        viewModel.ensurePeriodLoaded()
+    }
+    LaunchedEffect(weekStart, state.selectedDay, state.progressMode) {
         if (!selectedInWeek) viewModel.selectDay(weekStart)
     }
 
@@ -397,10 +413,39 @@ private fun ProgressContent(
                     SubjectAverageCard(
                         item = item,
                         day = selectedDay,
-                        date = selectedDate
+                        onClick = { sheetSubject = item.subject }
+                    )
+                }
+                item(key = "hint") {
+                    Text(
+                        text = "Нажмите на предмет, чтобы увидеть все оценки с датами и темами уроков.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
                     )
                 }
             }
+        }
+    }
+
+    val openSubject = sheetSubject
+    if (openSubject != null) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { sheetSubject = null },
+            sheetState = sheetState,
+            containerColor = colors.surfaceContainerHigh
+        ) {
+            SubjectSheetContent(
+                subject = openSubject,
+                state = state,
+                viewModel = viewModel,
+                onOpenLesson = { date, lessonId ->
+                    viewModel.openDiaryForLesson(date, lessonId)
+                    sheetSubject = null
+                },
+                onDismiss = { sheetSubject = null }
+            )
         }
     }
 }
@@ -409,141 +454,255 @@ private fun ProgressContent(
 private fun SubjectAverageCard(
     item: SubjectAverage,
     day: DiaryDay?,
-    date: LocalDate
+    onClick: () -> Unit
+) {
+    val appearance = LocalAppearance.current
+    val tone = subjectTone(item.subject)
+    val lessons = remember(day, item.subject) {
+        day?.lessons?.filter { it.discipline == item.subject }.orEmpty()
+    }
+    val marksCount = remember(lessons) { lessons.sumOf { it.marks.size } }
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(appearance.cornerRadiusDp.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(appearance.cornerRadiusDp.dp),
+        colors = CardDefaults.cardColors(containerColor = tone.container)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(if (appearance.compactCards) 10.dp else 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = item.subject,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = tone.content,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (lessons.isNotEmpty()) {
+                    val countText = buildString {
+                        append(lessons.size)
+                        append(' ')
+                        append(pluralize(lessons.size, "урок", "урока", "уроков"))
+                        if (marksCount > 0) {
+                            append(" · ")
+                            append(marksCount)
+                            append(' ')
+                            append(pluralize(marksCount, "оценка", "оценки", "оценок"))
+                        }
+                    }
+                    Text(
+                        text = countText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = tone.content.copy(alpha = 0.8f)
+                    )
+                }
+            }
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = formatAverage(item.average),
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                color = tone.content
+            )
+            Spacer(Modifier.width(2.dp))
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = tone.content.copy(alpha = 0.8f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SubjectSheetContent(
+    subject: String,
+    state: UiState,
+    viewModel: AppViewModel,
+    onOpenLesson: (LocalDate, String) -> Unit,
+    onDismiss: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     val appearance = LocalAppearance.current
-    val tone = subjectTone(item.subject)
-    var expanded by rememberSaveable(item.subject, date) { mutableStateOf(false) }
-    val lessons = remember(day, item.subject) {
-        day?.lessons?.filter { it.discipline == item.subject }.orEmpty().sortedBy { it.number }
+    val tone = subjectTone(subject)
+    val average = state.data.averages?.self?.firstOrNull { it.subject == subject }?.average
+    val mergedDays = remember(state.periodDays, state.data.days, state.homeworkEdits, appearance.hideImportantTalk) {
+        val merged = mergeDiaryDays(state.periodDays, state.data.days)
+            .map { it.withoutImportantTalk(appearance.hideImportantTalk) }
+        applyHomeworkEdits(merged, state.homeworkEdits)
     }
-    val marks = remember(day, item.subject) {
-        day?.lessons
-            ?.filter { it.discipline == item.subject }
-            ?.flatMap { it.marks }
-            .orEmpty()
-    }
-    Column(Modifier.fillMaxWidth()) {
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(appearance.cornerRadiusDp.dp))
-                .clickable { expanded = !expanded },
-            shape = RoundedCornerShape(appearance.cornerRadiusDp.dp),
-            colors = CardDefaults.cardColors(containerColor = tone.container)
-        ) {
-            Row(
+    val marks = remember(mergedDays, subject) { collectSubjectMarks(mergedDays, subject) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 620.dp)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 28.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(if (appearance.compactCards) 10.dp else 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = item.subject,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = tone.content,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (day != null && lessons.isNotEmpty()) {
-                        val countText = buildString {
-                            append(lessons.size)
-                            append(' ')
-                            append(pluralize(lessons.size, "урок", "урока", "уроков"))
-                            if (marks.isNotEmpty()) {
-                                append(" · ")
-                                append(marks.size)
-                                append(' ')
-                                append(pluralize(marks.size, "оценка", "оценки", "оценок"))
-                            }
-                        }
-                        Text(
-                            text = countText,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = tone.content.copy(alpha = 0.8f)
-                        )
-                    }
-                }
-                Spacer(Modifier.width(10.dp))
+                    .size(14.dp)
+                    .clip(CircleShape)
+                    .background(tone.container)
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
                 Text(
-                    text = formatAverage(item.average),
+                    text = subject,
                     style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = tone.content
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = buildString {
+                        append("Оценок за период: ")
+                        append(marks.size)
+                        if (average != null) {
+                            append(" · средний балл ")
+                            append(formatAverage(average))
+                        }
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.onSurfaceVariant
                 )
             }
         }
 
-        if (expanded) {
-            Spacer(Modifier.height(8.dp))
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.large,
-                color = colors.surfaceContainerLow
-            ) {
-                Column(Modifier.padding(14.dp)) {
-                    if (marks.isEmpty() && lessons.isEmpty()) {
-                        Text(
-                            text = "В этот день уроков по предмету нет.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.onSurfaceVariant
+        Spacer(Modifier.height(14.dp))
+        SubjectColorPicker(
+            subject = subject,
+            selectedColor = state.subjectColors[subject],
+            onPick = { color -> viewModel.setSubjectColor(subject, color) },
+            onReset = { viewModel.resetSubjectColor(subject) }
+        )
+
+        Spacer(Modifier.height(10.dp))
+        HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
+        Spacer(Modifier.height(12.dp))
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "Оценки с датой и темой урока",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f)
+            )
+            if (state.periodLoading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+
+        when {
+            marks.isEmpty() && state.periodLoading -> {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = "Загружаем оценки за период…",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant
+                    )
+                }
+            }
+
+            marks.isEmpty() && state.periodError != null -> {
+                Text(
+                    text = "Не удалось загрузить дневник за период: ${state.periodError}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.error
+                )
+                TextButton(onClick = { viewModel.ensurePeriodLoaded() }) {
+                    Text("Повторить")
+                }
+            }
+
+            marks.isEmpty() -> {
+                Text(
+                    text = "Оценок по этому предмету пока нет.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant
+                )
+            }
+
+            else -> {
+                marks.forEachIndexed { index, mark ->
+                    SubjectMarkRow(
+                        mark = mark,
+                        onClick = { onOpenLesson(mark.date, mark.lessonId) }
+                    )
+                    if (index != marks.lastIndex) {
+                        HorizontalDivider(
+                            color = colors.outlineVariant.copy(alpha = 0.35f),
+                            modifier = Modifier.padding(vertical = 2.dp)
                         )
-                    } else {
-                        lessons.forEachIndexed { index, lesson ->
-                            if (index > 0) {
-                                Spacer(Modifier.height(8.dp))
-                                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
-                                Spacer(Modifier.height(8.dp))
-                            }
-                            val time = listOf(lesson.startTime, lesson.endTime)
-                                .filter { it.isNotBlank() }
-                                .joinToString("–")
-                            if (time.isNotBlank()) {
-                                MetaText(icon = Icons.Rounded.Schedule, text = time)
-                                Spacer(Modifier.height(4.dp))
-                            }
-                            if (lesson.teacher.isNotBlank()) {
-                                MetaText(icon = Icons.Rounded.Person, text = lesson.teacher)
-                                Spacer(Modifier.height(4.dp))
-                            }
-                            if (lesson.room.isNotBlank()) {
-                                MetaText(icon = Icons.Rounded.Room, text = formatRoom(lesson.room))
-                                Spacer(Modifier.height(4.dp))
-                            }
-                            if (appearance.showLessonTopics && lesson.topic.isNotBlank()) {
-                                Text(
-                                    text = "Тема: ${lesson.topic}",
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                                Spacer(Modifier.height(4.dp))
-                            }
-                            if (lesson.homework.isNotEmpty()) {
-                                Text(
-                                    text = "Домашнее задание",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = colors.primary
-                                )
-                                lesson.homework.forEach { task ->
-                                    TextWithLinks(
-                                        text = "• $task",
-                                        style = MaterialTheme.typography.bodyMedium
-                                    )
-                                }
-                                Spacer(Modifier.height(4.dp))
-                            }
-                            if (lesson.marks.isNotEmpty()) {
-                                lesson.marks.forEach { mark ->
-                                    MarkRow(mark)
-                                }
-                            }
-                        }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SubjectMarkRow(
+    mark: SubjectMark,
+    onClick: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        GradeBadge(mark.mark.value, size = 34.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = dayTitle(mark.date),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium
+            )
+            val subtitle = buildString {
+                append("Урок ")
+                append(mark.lessonNumber)
+                if (mark.topic.isNotBlank()) {
+                    append(" · ")
+                    append(mark.topic)
+                }
+                if (mark.mark.description.isNotBlank()) {
+                    append(" · ")
+                    append(mark.mark.description)
+                }
+            }
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(Modifier.width(6.dp))
+        Icon(
+            imageVector = Icons.Rounded.ChevronRight,
+            contentDescription = "Открыть в дневнике",
+            tint = colors.onSurfaceVariant
+        )
     }
 }
 

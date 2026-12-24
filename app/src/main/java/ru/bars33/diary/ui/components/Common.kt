@@ -59,6 +59,7 @@ import ru.bars33.diary.data.RU_LOCALE
 import ru.bars33.diary.data.markNumber
 import ru.bars33.diary.data.relativeWeekLabel
 import ru.bars33.diary.data.weekRangeLabel
+import ru.bars33.diary.ui.LocalSubjectColors
 import java.time.LocalDate
 
 data class ToneColors(val container: Color, val content: Color)
@@ -113,6 +114,11 @@ fun gradeColors(mark: String): ToneColors {
 
 @Composable
 fun subjectTone(subject: String): ToneColors {
+    LocalSubjectColors.current[subject]?.let { custom ->
+        val base = Color(custom)
+        val content = if (base.luminance() > 0.55f) Color(0xFF1B1B1F) else Color.White
+        return ToneColors(base, content)
+    }
     val palette = if (isDarkScheme()) DarkSubjectTones else LightSubjectTones
     val index = ((subject.hashCode() % palette.size) + palette.size) % palette.size
     return palette[index]

@@ -6,7 +6,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 enum class AnimationSpeed(val storageKey: String, val label: String, val durationMs: Int) {
     SLOW("slow", "Медленно", 450),
     NORMAL("normal", "Обычно", 280),
-    FAST("fast", "Быстро", 150);
+    FAST("fast", "Быстро", 150),
+    NONE("none", "Выкл", 0);
 
     companion object {
         fun from(value: String): AnimationSpeed =
@@ -30,3 +31,6 @@ data class AppearanceSettings(
 )
 
 val LocalAppearance = staticCompositionLocalOf { AppearanceSettings() }
+
+/** Пользовательские цвета предметов (предмет → ARGB-цвет). Пусто — используются цвета по умолчанию. */
+val LocalSubjectColors = staticCompositionLocalOf { emptyMap<String, Int>() }

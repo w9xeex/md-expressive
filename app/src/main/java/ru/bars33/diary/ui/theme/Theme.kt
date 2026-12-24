@@ -6,6 +6,7 @@ import android.content.ContextWrapper
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
@@ -123,6 +124,19 @@ private val AppShapes = Shapes(
     extraLarge = RoundedCornerShape(28.dp)
 )
 
+/**
+ * Единая цветовая схема приложения: динамическая Material You (Android 12+)
+ * или собственная светлая/тёмная палитра. Используется и в UI, и в виджете.
+ */
+fun barsColorScheme(context: Context, darkTheme: Boolean, dynamicColor: Boolean): ColorScheme =
+    when {
+        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        }
+        darkTheme -> DarkColors
+        else -> LightColors
+    }
+
 @Composable
 fun Bars33Theme(
     darkTheme: Boolean = isSystemInDarkTheme(),
@@ -130,13 +144,7 @@ fun Bars33Theme(
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-        darkTheme -> DarkColors
-        else -> LightColors
-    }
+    val colorScheme = barsColorScheme(context, darkTheme, dynamicColor)
 
     val view = LocalView.current
     if (!view.isInEditMode) {
