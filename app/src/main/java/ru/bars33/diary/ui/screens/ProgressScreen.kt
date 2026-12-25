@@ -70,14 +70,14 @@ import androidx.compose.ui.unit.dp
 import ru.bars33.diary.data.DiaryDay
 import ru.bars33.diary.data.Mark
 import ru.bars33.diary.data.SubjectAverage
-import ru.bars33.diary.data.SubjectMark
+import ru.bars33.diary.data.SubjectMarkDetails
 import ru.bars33.diary.data.TotalsInfo
 import ru.bars33.diary.data.applyHomeworkEdits
-import ru.bars33.diary.data.collectSubjectMarks
 import ru.bars33.diary.data.dayTitle
 import ru.bars33.diary.data.formatRoom
 import ru.bars33.diary.data.markNumber
 import ru.bars33.diary.data.mergeDiaryDays
+import ru.bars33.diary.data.subjectMarkDetails
 import ru.bars33.diary.data.withoutImportantTalk
 import ru.bars33.diary.ui.AppViewModel
 import ru.bars33.diary.ui.LocalAppearance
@@ -538,7 +538,9 @@ private fun SubjectSheetContent(
             .map { it.withoutImportantTalk(appearance.hideImportantTalk) }
         applyHomeworkEdits(merged, state.homeworkEdits)
     }
-    val marks = remember(mergedDays, subject) { collectSubjectMarks(mergedDays, subject) }
+    val marks = remember(state.periodMarks, mergedDays, subject) {
+        subjectMarkDetails(state.periodMarks, mergedDays, subject)
+    }
 
     Column(
         modifier = Modifier
@@ -656,7 +658,7 @@ private fun SubjectSheetContent(
                 marks.forEachIndexed { index, mark ->
                     SubjectMarkRow(
                         mark = mark,
-                        onClick = { onOpenLesson(mark.date, mark.lessonId) }
+                        onClick = { mark.date?.let { date -> onOpenLesson(date, mark.lessonId.orEmpty()) } }
                     )
                     if (index != marks.lastIndex) {
                         HorizontalDivider(
@@ -672,52 +674,48 @@ private fun SubjectSheetContent(
 
 @Composable
 private fun SubjectMarkRow(
-    mark: SubjectMark,
+    mark: SubjectMarkDetails,
     onClick: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
+    val clickable = mark.date != null
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
+            .clickable(enabled = clickable, onClick = onClick)
             .padding(vertical = 8.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        GradeBadge(mark.mark.value, size = 34.dp)
+        GradeBadge(mark.value, size = 34.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                text = dayTitle(mark.date),
+                text = mark.date?.let(::dayTitle) ?: "Дата не указана",
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Medium
             )
-            val subtitle = buildString {
-                append("Урок ")
-                append(mark.lessonNumber)
-                if (mark.topic.isNotBlank()) {
-                    append(" · ")
-                    append(mark.topic)
-                }
-                if (mark.mark.description.isNotBlank()) {
-                    append(" · ")
-                    append(mark.mark.description)
-                }
+            val subtitleParts = buildList {
+                if (mark.lessonNumber != null) add("Урок ${mark.lessonNumber}")
+                if (mark.topic.isNotBlank()) add(mark.topic)
+                if (mark.description.isNotBlank()) add(mark.description)
             }
             Text(
-                text = subtitle,
+                text = subtitleParts.joinToString(" · ").ifBlank { "Оценка" },
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }
-        Spacer(Modifier.width(6.dp))
-        Icon(
-            imageVector = Icons.Rounded.ChevronRight,
-            contentDescription = "Открыть в дневнике",
-            tint = colors.onSurfaceVariant
-        )
+        if (clickable) {
+            Spacer(Modifier.width(6.dp))
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = "Открыть в дневнике",
+                tint = colors.onSurfaceVariant
+            )
+        }
     }
 }
 

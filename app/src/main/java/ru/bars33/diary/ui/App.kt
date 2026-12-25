@@ -1,7 +1,5 @@
 package ru.bars33.diary.ui
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -40,13 +38,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -161,31 +156,9 @@ private fun MainScreen(state: UiState, viewModel: AppViewModel) {
             .count { it.key !in state.homeworkDone }
     }
 
-    // Плавный fade-through без одновременной композиции двух экранов:
-    // сначала гаснет текущая вкладка, затем показывается новая.
-    var displayedTab by remember { mutableStateOf(state.tab) }
-    val contentAlpha = remember { Animatable(1f) }
-    val animationDurationMs = state.appearance.animationSpeed.durationMs
-    val halfMs = (animationDurationMs / 2).coerceAtLeast(1)
-    LaunchedEffect(state.tab, animationDurationMs) {
-        if (state.tab != displayedTab) {
-            if (animationDurationMs <= 0) {
-                displayedTab = state.tab
-                contentAlpha.snapTo(1f)
-            } else {
-                contentAlpha.animateTo(0f, tween(durationMillis = halfMs))
-                displayedTab = state.tab
-                contentAlpha.animateTo(1f, tween(durationMillis = halfMs))
-            }
-        } else if (contentAlpha.value < 1f) {
-            // Быстрое переключение туда-обратно: возвращаем видимость текущей вкладки.
-            if (animationDurationMs <= 0) {
-                contentAlpha.snapTo(1f)
-            } else {
-                contentAlpha.animateTo(1f, tween(durationMillis = halfMs))
-            }
-        }
-    }
+    // Контент вкладки показывается сразу, без fade-out-паузы: переключение снизу
+    // ощущается мгновенным, а анимируется только индикатор в панели навигации.
+    val displayedTab = state.tab
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -250,17 +223,11 @@ private fun MainScreen(state: UiState, viewModel: AppViewModel) {
         ) {
             // Каждая вкладка получает свежее состояние прокрутки: позиция не запоминается.
             val screenListState = remember(displayedTab) { LazyListState() }
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { alpha = contentAlpha.value }
-            ) {
-                when (displayedTab) {
-                    MainTab.DIARY -> DiaryScreen(state, viewModel, screenListState)
-                    MainTab.PROGRESS -> ProgressScreen(state, viewModel, screenListState)
-                    MainTab.HOMEWORK -> HomeworkScreen(state, viewModel, screenListState)
-                    MainTab.PROFILE -> ProfileScreen(state, viewModel, screenListState)
-                }
+            when (displayedTab) {
+                MainTab.DIARY -> DiaryScreen(state, viewModel, screenListState)
+                MainTab.PROGRESS -> ProgressScreen(state, viewModel, screenListState)
+                MainTab.HOMEWORK -> HomeworkScreen(state, viewModel, screenListState)
+                MainTab.PROFILE -> ProfileScreen(state, viewModel, screenListState)
             }
         }
     }

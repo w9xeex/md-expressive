@@ -250,7 +250,7 @@ fun ProfileScreen(
                 }
                 item(key = "footer") {
                     Text(
-                        text = "МД Expressive · версия 1.5.3",
+                        text = "МД Expressive · версия 1.5.4",
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -551,6 +551,13 @@ private fun ExtraSettingsCard(state: UiState, viewModel: AppViewModel) {
                 subtitle = "Капсула внизу экрана с перетаскиваемым индикатором",
                 checked = state.appearance.floatingNavBar,
                 onCheckedChange = viewModel::setFloatingNavBar
+            )
+
+            SettingSwitchRow(
+                title = "Средний балл за неделю",
+                subtitle = "Карточка со средним баллом и количеством оценок за выбранную неделю",
+                checked = state.appearance.showWeekAverage,
+                onCheckedChange = viewModel::setShowWeekAverage
             )
 
             SettingSwitchRow(
@@ -1019,7 +1026,7 @@ private fun ActionsCard(
                                 state.updateDownloading -> "Скачивание… ${state.updateProgress}%"
                                 state.updateChecking -> "Проверяем…"
                                 state.updateReady -> "Обновление скачано — нажмите, чтобы установить"
-                                else -> "Текущая версия 1.5.3 · обновления с GitHub"
+                                else -> "Текущая версия 1.5.4 · обновления с GitHub"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant
@@ -1063,7 +1070,7 @@ private fun ActionsCard(
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "Версия 1.5.3 · Material Design 3",
+                        text = "Версия 1.5.4 · Material Design 3",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant
                     )
@@ -1161,7 +1168,7 @@ private fun AboutDialog(onDismiss: () -> Unit) {
         text = {
             Column {
                 Text(
-                    text = "Версия 1.5.3 · Material Design 3",
+                    text = "Версия 1.5.4 · Material Design 3",
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold
                 )

@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
+import java.time.LocalDate
 
 /**
  * Разбор ответов REST API «БАРС.Web-Образование».
@@ -94,6 +95,69 @@ internal object BarsParser {
             days.add(DiaryDay(date = date, kind = kind, lessons = lessons))
         }
         return days.sortedBy { it.date }
+    }
+
+    /**
+     * Разбор `/rest/lessons_scores`: все оценки текущего периода по предметам.
+     * Формат: `{ "data": { "Алгебра": [ { "date": "...", "marks": { "Описание": ["5"] } } ] } }`.
+     */
+    fun parseLessonsScores(root: JsonObject): List<PeriodMark> {
+        val result = mutableListOf<PeriodMark>()
+        val data = root["data"].objOrNull() ?: return emptyList()
+        for ((rawSubject, scoresElement) in data) {
+            val subject = cleanHtml(rawSubject).trim()
+            val scores = scoresElement.asArray() ?: continue
+            for (scoreElement in scores) {
+                val score = scoreElement.objOrNull() ?: continue
+                val date = parseFlexibleDate(score["date"].text())
+                when (val marksElement = score["marks"]) {
+                    is JsonObject -> {
+                        for ((rawDescription, gradesElement) in marksElement) {
+                            val description = cleanHtml(rawDescription).trim()
+                            for (value in gradeTokens(gradesElement)) {
+                                result.add(PeriodMark(subject, date, description, value))
+                            }
+                        }
+                    }
+                    is JsonArray -> {
+                        for (item in marksElement) {
+                            val obj = item.objOrNull()
+                            if (obj != null) {
+                                val description = cleanHtml(
+                                    obj["description"].text().ifBlank { obj["name"].text() }
+                                ).trim()
+                                val value = cleanHtml(
+                                    obj["mark"].text().ifBlank { obj["value"].text() }
+                                ).trim()
+                                if (value.isNotBlank()) {
+                                    result.add(PeriodMark(subject, date, description, value))
+                                }
+                            } else {
+                                for (value in gradeTokens(item)) {
+                                    result.add(PeriodMark(subject, date, "", value))
+                                }
+                            }
+                        }
+                    }
+                    else -> Unit
+                }
+            }
+        }
+        return result.sortedWith(
+            compareByDescending<PeriodMark> { it.date ?: LocalDate.MIN }
+                .thenBy { it.subject }
+        )
+    }
+
+    private fun gradeTokens(element: JsonElement?): List<String> = when (element) {
+        null, is JsonNull -> emptyList()
+        is JsonArray -> element.flatMap { gradeTokens(it) }
+        is JsonObject -> gradeTokens(element["mark"] ?: element["value"])
+        is JsonPrimitive -> element.content
+            .split(Regex("[\\s,;]+"))
+            .map { cleanHtml(it).trim() }
+            .filter { it.isNotBlank() }
+        else -> emptyList()
     }
 
     fun parseProgress(root: JsonObject): ProgressInfo {

@@ -149,6 +149,22 @@ class BarsApi(private val prefs: AppPrefs) {
         return BarsParser.parseProgress(root)
     }
 
+    /** Все оценки текущего учебного периода по предметам (REST `/rest/lessons_scores`). */
+    fun lessonsScores(pupilId: String, date: LocalDate, subject: String = ""): List<PeriodMark> {
+        val form = FormBody.Builder()
+            .add("pupil_id", pupilId)
+            .add("date", date.toApiDate())
+            .add("subject", subject)
+            .build()
+        val root = execute(
+            Request.Builder()
+                .url("$BASE_URL/rest/lessons_scores")
+                .post(form)
+        )
+        ensureSuccess(root, "Не удалось загрузить оценки за период")
+        return BarsParser.parseLessonsScores(root)
+    }
+
     fun totals(pupilId: String, date: LocalDate): TotalsInfo {
         val form = FormBody.Builder()
             .add("pupil_id", pupilId)

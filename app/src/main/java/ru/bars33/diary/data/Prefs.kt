@@ -66,6 +66,11 @@ class AppPrefs(context: Context) {
         get() = sp.getBoolean(KEY_FLOATING_NAV, true)
         set(value) = sp.edit().putBoolean(KEY_FLOATING_NAV, value).apply()
 
+    /** Показывать карточку «Средний балл за неделю» в дневнике. */
+    var showWeekAverage: Boolean
+        get() = sp.getBoolean(KEY_SHOW_WEEK_AVERAGE, true)
+        set(value) = sp.edit().putBoolean(KEY_SHOW_WEEK_AVERAGE, value).apply()
+
     var autoUpdateCheck: Boolean
         get() = sp.getBoolean(KEY_AUTO_UPDATE, true)
         set(value) = sp.edit().putBoolean(KEY_AUTO_UPDATE, value).apply()
@@ -131,6 +136,7 @@ class AppPrefs(context: Context) {
         const val KEY_ANIMATION_SPEED = "animation_speed"
         const val KEY_HIDE_IMPORTANT_TALK = "hide_important_talk"
         const val KEY_FLOATING_NAV = "floating_nav_bar"
+        const val KEY_SHOW_WEEK_AVERAGE = "show_week_average"
         const val KEY_AUTO_UPDATE = "auto_update_check"
         const val KEY_LAST_UPDATE_CHECK = "last_update_check_at"
         const val KEY_SUBJECT_COLORS = "subject_colors"

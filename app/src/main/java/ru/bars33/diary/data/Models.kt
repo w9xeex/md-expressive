@@ -52,6 +52,14 @@ data class SubjectAverage(
     val average: Double
 )
 
+/** Оценка за учебный период из `/rest/lessons_scores` (без привязки к уроку дневника). */
+data class PeriodMark(
+    val subject: String,
+    val date: LocalDate?,
+    val description: String,
+    val value: String
+)
+
 data class ProgressInfo(
     val subPeriod: String = "",
     val self: List<SubjectAverage> = emptyList(),
@@ -113,6 +121,20 @@ fun LocalDate.toApiDate(): String = format(API_DATE_FORMATTER)
 
 fun parseApiDate(raw: String): LocalDate? =
     runCatching { LocalDate.parse(raw.trim(), API_DATE_FORMATTER) }.getOrNull()
+
+/** Дата в форматах API: `dd.MM.yyyy`, `yyyy-MM-dd` (в т. ч. с временем) или `dd.MM.yy`. */
+fun parseFlexibleDate(raw: String): LocalDate? {
+    val value = raw.trim()
+    if (value.isEmpty()) return null
+    parseApiDate(value)?.let { return it }
+    val iso = Regex("^\\d{4}-\\d{2}-\\d{2}").find(value)?.value
+    if (iso != null) {
+        runCatching { LocalDate.parse(iso) }.getOrNull()?.let { return it }
+    }
+    return runCatching {
+        LocalDate.parse(value, DateTimeFormatter.ofPattern("dd.MM.yy", RU_LOCALE))
+    }.getOrNull()
+}
 
 fun LocalDate.startOfWeek(): LocalDate =
     with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))

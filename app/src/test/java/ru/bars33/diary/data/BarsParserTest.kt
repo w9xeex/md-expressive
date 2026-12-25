@@ -185,6 +185,39 @@ class BarsParserTest {
     }
 
     @Test
+    fun lessonsScoresParsingKeepsWholePeriod() {
+        val marks = BarsParser.parseLessonsScores(
+            obj(
+                """
+                {"success":true,"subperiod":"2 триместр","data":{
+                  "Алгебра":[
+                    {"date":"10.11.2026","marks":{"Самостоятельная работа":["4"],"Ответ на уроке":["5","4"]}},
+                    {"date":"2026-12-20","marks":{"Контрольная работа":["3"]}}
+                  ],
+                  "Физика":[
+                    {"date":"24.12.2026","marks":{"Лабораторная":["5"]}}
+                  ]
+                }}
+                """.trimIndent()
+            )
+        )
+        assertEquals(5, marks.size)
+        assertEquals(
+            listOf(LocalDate.of(2026, 12, 24), LocalDate.of(2026, 12, 20), LocalDate.of(2026, 11, 10), LocalDate.of(2026, 11, 10), LocalDate.of(2026, 11, 10)),
+            marks.map { it.date }
+        )
+        assertEquals(
+            setOf("5", "4"),
+            marks.filter { it.subject == "Алгебра" && it.description == "Ответ на уроке" }.map { it.value }.toSet()
+        )
+        assertTrue(marks.any { it.subject == "Алгебра" && it.value == "3" && it.description == "Контрольная работа" })
+        assertEquals(LocalDate.of(2026, 12, 24), parseFlexibleDate("24.12.2026"))
+        assertEquals(LocalDate.of(2026, 12, 24), parseFlexibleDate("2026-12-24T10:00:00"))
+        assertEquals(LocalDate.of(2026, 12, 24), parseFlexibleDate("24.12.26"))
+        assertNull(parseFlexibleDate("не дата"))
+    }
+
+    @Test
     fun modelUtilities() {
         assertEquals(5, markNumber("5"))
         assertEquals(5, markNumber("5-"))

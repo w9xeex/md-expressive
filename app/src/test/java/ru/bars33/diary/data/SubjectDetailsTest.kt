@@ -66,6 +66,70 @@ class SubjectDetailsTest {
     }
 
     @Test
+    fun calculateWeekStatsCountsGradesAndAverage() {
+        val days = listOf(
+            DiaryDay(
+                date = LocalDate.of(2026, 12, 21),
+                lessons = listOf(
+                    Lesson(
+                        id = "1",
+                        number = 1,
+                        discipline = "Алгебра",
+                        marks = listOf(Mark("5"), Mark("4"), Mark("4"))
+                    )
+                )
+            ),
+            DiaryDay(
+                date = LocalDate.of(2026, 12, 22),
+                lessons = listOf(
+                    Lesson(id = "2", number = 1, discipline = "Физика", marks = listOf(Mark("2"), Mark("н/а")))
+                )
+            )
+        )
+        val stats = calculateWeekStats(days)
+        assertEquals(1, stats.counts[5])
+        assertEquals(2, stats.counts[4])
+        assertEquals(1, stats.counts[2])
+        assertEquals(3.75, stats.average!!, 0.0001)
+        assertEquals(null, calculateWeekStats(emptyList()).average)
+    }
+
+    @Test
+    fun subjectMarkDetailsUsesAllPeriodMarksAndEnrichesFromDiary() {
+        val diary = listOf(
+            DiaryDay(
+                date = LocalDate.of(2026, 11, 10),
+                lessons = listOf(
+                    Lesson(
+                        id = "L1",
+                        number = 2,
+                        discipline = "Алгебра",
+                        topic = "Квадратные уравнения",
+                        marks = listOf(Mark("4", "Самостоятельная работа"))
+                    )
+                )
+            )
+        )
+        val periodMarks = listOf(
+            PeriodMark("Алгебра", LocalDate.of(2026, 11, 10), "Самостоятельная работа", "4"),
+            PeriodMark("Алгебра", LocalDate.of(2026, 10, 2), "Ответ на уроке", "5"),
+            PeriodMark("Физика", LocalDate.of(2026, 11, 11), "Лабораторная", "3")
+        )
+        val details = subjectMarkDetails(periodMarks, diary, "Алгебра")
+        assertEquals(listOf("4", "5"), details.map { it.value })
+        assertEquals("L1", details[0].lessonId)
+        assertEquals(2, details[0].lessonNumber)
+        assertEquals("Квадратные уравнения", details[0].topic)
+        assertEquals(null, details[1].lessonId)
+        assertEquals("Ответ на уроке", details[1].description)
+
+        // Если оценок периода нет — остаётся запасной вариант из дневника.
+        val fallback = subjectMarkDetails(emptyList(), diary, "Алгебра")
+        assertEquals(listOf("4"), fallback.map { it.value })
+        assertEquals("L1", fallback[0].lessonId)
+    }
+
+    @Test
     fun mergeDiaryDaysPrefersWeekDaysForSameDate() {
         val period = listOf(
             DiaryDay(date = LocalDate.of(2026, 11, 10), kind = "Учебный день"),

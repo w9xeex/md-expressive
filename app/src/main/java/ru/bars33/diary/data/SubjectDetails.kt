@@ -95,3 +95,85 @@ fun collectSubjectMarks(days: List<DiaryDay>, subject: String): List<SubjectMark
 /** Объединяет дни периода и текущей недели (текущая неделя приоритетнее). */
 fun mergeDiaryDays(periodDays: List<DiaryDay>, weekDays: List<DiaryDay>): List<DiaryDay> =
     (periodDays + weekDays).associateBy { it.date }.values.sortedBy { it.date }
+
+/** Итоги недели: средний балл и количество оценок по номиналам. */
+data class WeekStats(
+    val average: Double?,
+    val counts: Map<Int, Int>
+)
+
+fun calculateWeekStats(days: List<DiaryDay>): WeekStats {
+    val counts = mutableMapOf<Int, Int>()
+    days.flatMap { it.lessons }
+        .flatMap { it.marks }
+        .forEach { mark ->
+            val grade = markNumber(mark.value)
+            if (grade != null) counts[grade] = (counts[grade] ?: 0) + 1
+        }
+    val total = counts.values.sum()
+    val sum = counts.entries.sumOf { it.key * it.value }
+    return WeekStats(
+        average = if (total > 0) sum.toDouble() / total else null,
+        counts = counts
+    )
+}
+
+/** Оценка предмета для шторки: данные за период плюс привязка к уроку дневника, если нашлась. */
+data class SubjectMarkDetails(
+    val date: LocalDate?,
+    val value: String,
+    val description: String = "",
+    val lessonId: String? = null,
+    val lessonNumber: Int? = null,
+    val topic: String = ""
+)
+
+/** Оценки предмета из `/rest/lessons_scores`; привязка к урокам берётся из дневника по дате и номиналу. */
+fun subjectMarkDetails(
+    periodMarks: List<PeriodMark>,
+    diaryDays: List<DiaryDay>,
+    subject: String
+): List<SubjectMarkDetails> {
+    val target = subject.trim()
+    val period = periodMarks.filter { it.subject.trim().equals(target, ignoreCase = true) }
+    val diary = collectSubjectMarks(diaryDays, subject)
+    if (period.isEmpty()) {
+        return diary.map { mark ->
+            SubjectMarkDetails(
+                date = mark.date,
+                value = mark.mark.value,
+                description = mark.mark.description,
+                lessonId = mark.lessonId,
+                lessonNumber = mark.lessonNumber,
+                topic = mark.topic
+            )
+        }
+    }
+
+    val diaryByKey = diary.groupBy { it.date to it.mark.value }
+    val used = mutableMapOf<Pair<LocalDate, String>, Int>()
+    return period.map { periodMark ->
+        val date = periodMark.date
+        val match = if (date != null) {
+            val key = date to periodMark.value
+            val candidates = diaryByKey[key].orEmpty()
+            val index = used[key] ?: 0
+            if (index < candidates.size) {
+                used[key] = index + 1
+                candidates[index]
+            } else {
+                null
+            }
+        } else {
+            null
+        }
+        SubjectMarkDetails(
+            date = date,
+            value = periodMark.value,
+            description = periodMark.description.ifBlank { match?.mark?.description.orEmpty() },
+            lessonId = match?.lessonId,
+            lessonNumber = match?.lessonNumber,
+            topic = match?.topic.orEmpty()
+        )
+    }
+}

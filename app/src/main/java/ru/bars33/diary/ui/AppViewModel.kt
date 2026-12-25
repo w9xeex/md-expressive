@@ -22,6 +22,7 @@ import ru.bars33.diary.data.BarsApi
 import ru.bars33.diary.data.AvatarStore
 import ru.bars33.diary.data.DemoData
 import ru.bars33.diary.data.DiaryDay
+import ru.bars33.diary.data.PeriodMark
 import ru.bars33.diary.data.UpdateChecker
 import ru.bars33.diary.data.UpdateInfo
 import ru.bars33.diary.data.WeekData
@@ -88,6 +89,8 @@ data class UiState(
     val appearanceExpanded: Boolean = true,
     val extraExpanded: Boolean = true,
     val periodDays: List<DiaryDay> = emptyList(),
+    /** Все оценки текущего периода (триместра/четверти) из `/rest/lessons_scores`. */
+    val periodMarks: List<PeriodMark> = emptyList(),
     val periodLoading: Boolean = false,
     val periodError: String? = null,
     /** Урок для подсветки после перехода из «Успеваемости». */
@@ -135,7 +138,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 showLessonTopics = prefs.showLessonTopics,
                 animationSpeed = AnimationSpeed.from(prefs.animationSpeed),
                 hideImportantTalk = prefs.hideImportantTalk,
-                floatingNavBar = prefs.floatingNavBar
+                floatingNavBar = prefs.floatingNavBar,
+                showWeekAverage = prefs.showWeekAverage
             )
         )
     )
@@ -166,10 +170,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                                 weekStart = now.startOfWeek(),
                                 selectedDay = visibleDay(now),
                                 data = WeekData(),
+                                periodDays = emptyList(),
+                                periodMarks = emptyList(),
+                                periodLoading = false,
+                                periodError = null,
                                 loginBusy = false,
                                 loginError = null
                             )
                         }
+                        periodKey = null
                         loadWeek()
                     } catch (e: Exception) {
                         // Без сети сессию не сбрасываем: приложение откроется и обновится, когда появится интернет.
@@ -226,6 +235,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         weekStart = now.startOfWeek(),
                         selectedDay = visibleDay(now),
                         data = WeekData(),
+                        periodDays = emptyList(),
+                        periodMarks = emptyList(),
+                        periodLoading = false,
+                        periodError = null,
                         isLoading = true,
                         isRefreshing = false,
                         error = null,
@@ -233,6 +246,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         loginError = null
                     )
                 }
+                periodKey = null
                 loadWeek()
             } catch (e: ApiException) {
                 _uiState.update {
@@ -258,6 +272,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun enterDemo() {
         prefs.demoMode = true
         api.clearCookies()
+        periodKey = null
         val now = LocalDate.now()
         val weekStart = now.startOfWeek()
         val demoData = DemoData.weekData(weekStart)
@@ -271,6 +286,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 weekStart = weekStart,
                 selectedDay = visibleDay(now),
                 data = demoData,
+                periodDays = emptyList(),
+                periodMarks = emptyList(),
+                periodLoading = false,
+                periodError = null,
                 isLoading = false,
                 isRefreshing = false,
                 error = null,
@@ -312,6 +331,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         weekStart = now.startOfWeek(),
                         selectedDay = visibleDay(now),
                         data = WeekData(),
+                        periodDays = emptyList(),
+                        periodMarks = emptyList(),
+                        periodLoading = false,
+                        periodError = null,
                         isLoading = true,
                         isRefreshing = false,
                         error = null,
@@ -319,6 +342,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         loginError = null
                     )
                 }
+                periodKey = null
                 loadWeek()
             } catch (e: Exception) {
                 api.clearCookies()
@@ -433,7 +457,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun refresh() = loadWeek()
+    fun refresh() {
+        // При явном обновлении перезагружаем и оценки периода.
+        periodKey = null
+        loadWeek()
+    }
 
     fun changeWeek(delta: Long) {
         val current = _uiState.value
@@ -489,6 +517,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 selectedChild = index,
                 data = WeekData(),
                 periodDays = emptyList(),
+                periodMarks = emptyList(),
                 periodLoading = false,
                 periodError = null,
                 error = null
@@ -554,6 +583,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun setFloatingNavBar(enabled: Boolean) {
         prefs.floatingNavBar = enabled
         _uiState.update { it.copy(appearance = it.appearance.copy(floatingNavBar = enabled)) }
+    }
+
+    fun setShowWeekAverage(enabled: Boolean) {
+        prefs.showWeekAverage = enabled
+        _uiState.update { it.copy(appearance = it.appearance.copy(showWeekAverage = enabled)) }
     }
 
     /** Открывает диалог редактирования Д/З с предвыбранным предметом и днём. */
@@ -691,10 +725,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     // ---------------------------------------------------------------------
 
     /**
-     * Загружает дневник за текущий учебный период (триместр/четверть), чтобы показать
-     * все оценки предмета с датами и темами уроков. Период запрашивается одним запросом
-     * за весь диапазон: дробление на недели создаёт слишком много запросов и сервер
-     * отвечает 429 (слишком много запросов).
+     * Загружает все оценки текущего учебного периода (триместра/четверти).
+     *
+     * Основной источник — `POST /rest/lessons_scores` с сегодняшней датой: он возвращает
+     * оценки за весь текущий подпериод по всем предметам (с датами и описаниями), а не
+     * только за неделю. Если сервер не вернул оценки, как запасной вариант запрашивается
+     * дневник за период. Дробление на недели не используется — слишком много запросов (429).
      */
     fun ensurePeriodLoaded() {
         val state = _uiState.value
@@ -712,13 +748,24 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(periodLoading = true, periodError = null) }
         viewModelScope.launch {
             try {
-                val days = withContext(Dispatchers.IO) {
-                    api.diary(child.id, start, today)
+                val (marks, days) = withContext(Dispatchers.IO) {
+                    val scores = runCatching { api.lessonsScores(child.id, today) }.getOrNull()
+                    if (!scores.isNullOrEmpty()) {
+                        scores to emptyList<DiaryDay>()
+                    } else {
+                        val diaryDays = api.diary(child.id, start, today)
+                        emptyList<PeriodMark>() to diaryDays
+                    }
                 }
                 val merged = days.associateBy { it.date }.values.sortedBy { it.date }
                 _uiState.update { current ->
                     if (current.selectedChild == requestChild) {
-                        current.copy(periodDays = merged, periodLoading = false, periodError = null)
+                        current.copy(
+                            periodMarks = marks,
+                            periodDays = merged,
+                            periodLoading = false,
+                            periodError = null
+                        )
                     } else {
                         current
                     }
@@ -779,6 +826,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 if (wasDemo) api.clearCookies() else api.logout()
             }
             prefs.demoMode = false
+            periodKey = null
             _uiState.update {
                 it.copy(
                     phase = Phase.LOGIN,
@@ -787,6 +835,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     selectedChild = 0,
                     tab = MainTab.DIARY,
                     data = WeekData(),
+                    periodDays = emptyList(),
+                    periodMarks = emptyList(),
+                    periodLoading = false,
+                    periodError = null,
                     isLoading = false,
                     isRefreshing = false,
                     error = null,
@@ -800,6 +852,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private fun onSessionExpired() {
         api.clearCookies()
         prefs.demoMode = false
+        periodKey = null
         _uiState.update {
             it.copy(
                 phase = Phase.LOGIN,
@@ -808,6 +861,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 selectedChild = 0,
                 tab = MainTab.DIARY,
                 data = WeekData(),
+                periodDays = emptyList(),
+                periodMarks = emptyList(),
+                periodLoading = false,
+                periodError = null,
                 isLoading = false,
                 isRefreshing = false,
                 error = null,

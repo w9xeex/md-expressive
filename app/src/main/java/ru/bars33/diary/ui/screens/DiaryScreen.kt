@@ -76,7 +76,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ru.bars33.diary.data.DiaryDay
 import ru.bars33.diary.data.Lesson
+import ru.bars33.diary.data.WeekStats
 import ru.bars33.diary.data.applyHomeworkEdits
+import ru.bars33.diary.data.calculateWeekStats
 import ru.bars33.diary.data.dayTitle
 import ru.bars33.diary.data.formatRoom
 import ru.bars33.diary.data.withoutImportantTalk
@@ -95,6 +97,8 @@ import ru.bars33.diary.ui.components.MetaText
 import ru.bars33.diary.ui.components.SectionHeader
 import ru.bars33.diary.ui.components.TextWithLinks
 import ru.bars33.diary.ui.components.WeekSwitcher
+import ru.bars33.diary.ui.components.formatAverage
+import ru.bars33.diary.ui.components.gradeColors
 import ru.bars33.diary.ui.components.pluralize
 import ru.bars33.diary.ui.components.subjectTone
 import java.time.LocalDate
@@ -312,12 +316,14 @@ private fun DiaryContent(
     val daysByDate = remember(days) { days.associateBy { it.date } }
     val selectedDay = daysByDate[selectedDate]
     val children = state.user?.children.orEmpty()
+    val stats = remember(days) { calculateWeekStats(days) }
 
     // Переход из оценки: прокручиваем к карточке выбранного дня.
     LaunchedEffect(state.highlightLessonId, state.highlightLessonDate) {
         if (state.highlightLessonId != null) {
             val itemsBefore = (if (children.size > 1) 1 else 0) + 1 +
-                (if (state.error != null) 1 else 0) + 1 + 1
+                (if (state.error != null) 1 else 0) +
+                (if (appearance.showWeekAverage) 1 else 0) + 1 + 1
             runCatching { listState.animateScrollToItem(itemsBefore) }
         }
     }
@@ -355,6 +361,16 @@ private fun DiaryContent(
         if (state.error != null) {
             item(key = "error") {
                 ErrorBanner(message = state.error, onRetry = viewModel::refresh)
+            }
+        }
+
+        if (appearance.showWeekAverage) {
+            item(key = "summary") {
+                WeekSummaryCard(
+                    stats = stats,
+                    fallbackAverage = state.data.averages?.total,
+                    subPeriod = state.data.averages?.subPeriod.orEmpty()
+                )
             }
         }
 
@@ -406,6 +422,105 @@ private fun DiaryContent(
             }
         }
     }
+}
+
+@Composable
+private fun WeekSummaryCard(
+    stats: WeekStats,
+    fallbackAverage: Double?,
+    subPeriod: String
+) {
+    val colors = MaterialTheme.colorScheme
+    val average = stats.average ?: fallbackAverage
+    Card(
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(containerColor = colors.primaryContainer)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "Средний балл за неделю",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.onPrimaryContainer.copy(alpha = 0.8f)
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(
+                            text = average?.let(::formatAverage) ?: "—",
+                            style = MaterialTheme.typography.displaySmall,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.onPrimaryContainer
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "из 5",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colors.onPrimaryContainer.copy(alpha = 0.7f),
+                            modifier = Modifier.padding(bottom = 6.dp)
+                        )
+                    }
+                }
+                if (subPeriod.isNotBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = colors.primary.copy(alpha = 0.14f)
+                    ) {
+                        Text(
+                            text = subPeriod,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(5, 4, 3, 2).forEach { grade ->
+                    val tone = gradeColors(grade.toString())
+                    val count = stats.counts[grade] ?: 0
+                    Surface(
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(16.dp),
+                        color = tone.container
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(vertical = 10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = count.toString(),
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = tone.content
+                            )
+                            Text(
+                                text = gradeWord(grade),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = tone.content.copy(alpha = 0.85f),
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun gradeWord(grade: Int): String = when (grade) {
+    5 -> "пятёрки"
+    4 -> "четвёрки"
+    3 -> "тройки"
+    else -> "двойки"
 }
 
 @Composable
