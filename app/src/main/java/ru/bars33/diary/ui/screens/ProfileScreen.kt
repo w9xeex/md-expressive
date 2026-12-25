@@ -59,7 +59,6 @@ import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -251,7 +250,7 @@ fun ProfileScreen(
                 }
                 item(key = "footer") {
                     Text(
-                        text = "МД Expressive · версия 1.5.1",
+                        text = "МД Expressive · версия 1.5.3",
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -710,39 +709,6 @@ private fun ExtraSettingsCard(state: UiState, viewModel: AppViewModel) {
             ) {
                 Text("Сбросить все правки Д/З (${state.homeworkEdits.size})")
             }
-
-            Spacer(Modifier.height(12.dp))
-            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
-            Spacer(Modifier.height(12.dp))
-
-            Text(
-                text = "Виджет",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                text = "Тексты для состояний виджета на рабочем столе",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant
-            )
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = state.widgetAfterSchoolText,
-                onValueChange = viewModel::setWidgetAfterSchoolText,
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("Когда уроки кончились") },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp)
-            )
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = state.widgetWeekendText,
-                onValueChange = viewModel::setWidgetWeekendText,
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("Когда выходной") },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp)
-            )
         }
     }
 
@@ -1053,7 +1019,7 @@ private fun ActionsCard(
                                 state.updateDownloading -> "Скачивание… ${state.updateProgress}%"
                                 state.updateChecking -> "Проверяем…"
                                 state.updateReady -> "Обновление скачано — нажмите, чтобы установить"
-                                else -> "Текущая версия 1.5.1 · обновления с GitHub"
+                                else -> "Текущая версия 1.5.3 · обновления с GitHub"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant
@@ -1097,7 +1063,7 @@ private fun ActionsCard(
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "Версия 1.5.1 · Material Design 3",
+                        text = "Версия 1.5.3 · Material Design 3",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant
                     )
@@ -1195,7 +1161,7 @@ private fun AboutDialog(onDismiss: () -> Unit) {
         text = {
             Column {
                 Text(
-                    text = "Версия 1.5.1 · Material Design 3",
+                    text = "Версия 1.5.3 · Material Design 3",
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold
                 )

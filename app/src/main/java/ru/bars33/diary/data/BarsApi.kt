@@ -183,6 +183,11 @@ class BarsApi(private val prefs: AppPrefs) {
     // Сеть
     // ---------------------------------------------------------------------
 
+    /**
+     * Выполняет запрос и возвращает JSON-объект. При HTTP 429 (слишком много запросов)
+     * делает несколько повторов с паузой, чтобы не показывать пользователю ошибку из-за
+     * кратковременного ограничения частоты.
+     */
     private fun execute(builder: Request.Builder): JsonObject {
         builder.header("User-Agent", USER_AGENT)
         builder.header("Accept", "application/json, text/plain, */*")
@@ -193,20 +198,45 @@ class BarsApi(private val prefs: AppPrefs) {
         val csrf = prefs.csrfToken
         if (csrf.isNotBlank()) builder.header("X-CSRFToken", csrf)
 
-        client.newCall(builder.build()).execute().use { response ->
-            mergeCookies(response)
-            val body = response.body?.string().orEmpty()
-            if (!response.isSuccessful) {
-                throw ApiException(response.code, "Сервер вернул ошибку ${response.code}")
+        val request = builder.build()
+        var attempt = 0
+        while (true) {
+            var retryDelayMs: Long? = null
+            client.newCall(request).execute().use { response ->
+                mergeCookies(response)
+                if (response.code == 429 && attempt < MAX_RATE_LIMIT_RETRIES) {
+                    retryDelayMs = rateLimitDelayMs(response.header("Retry-After"), attempt)
+                } else {
+                    val body = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        val message = if (response.code == 429) {
+                            "Сервер временно ограничил запросы (429). Подождите немного и повторите."
+                        } else {
+                            "Сервер вернул ошибку ${response.code}"
+                        }
+                        throw ApiException(response.code, message)
+                    }
+                    val element = try {
+                        json.parseToJsonElement(body)
+                    } catch (_: Exception) {
+                        throw ApiException(response.code, "Некорректный ответ сервера")
+                    }
+                    return element as? JsonObject
+                        ?: throw ApiException(response.code, "Некорректный ответ сервера")
+                }
             }
-            val element = try {
-                json.parseToJsonElement(body)
-            } catch (_: Exception) {
-                throw ApiException(response.code, "Некорректный ответ сервера")
-            }
-            return element as? JsonObject
-                ?: throw ApiException(response.code, "Некорректный ответ сервера")
+            val delay = retryDelayMs
+                ?: throw ApiException(429, "Сервер временно ограничил запросы (429). Подождите немного и повторите.")
+            attempt++
+            Thread.sleep(delay)
         }
+    }
+
+    private fun rateLimitDelayMs(retryAfterHeader: String?, attempt: Int): Long {
+        val fromHeader = retryAfterHeader?.trim()?.toLongOrNull()?.let { seconds ->
+            (seconds * 1000L).coerceIn(500L, 5000L)
+        }
+        return fromHeader ?: (1200L * (attempt + 1)).coerceAtMost(5000L)
     }
 
     /** GET пользовательского API личного кабинета; при неуспешном ответе — null. */
@@ -276,6 +306,7 @@ class BarsApi(private val prefs: AppPrefs) {
         (this as? JsonPrimitive)?.content?.trim()?.toIntOrNull()
 
     companion object {
+        private const val MAX_RATE_LIMIT_RETRIES = 3
         // дневник.образование33.рф в punycode
         const val BASE_URL = "https://xn--80atdl2c.xn--33-6kcadhwnl3cfdx.xn--p1ai"
         const val HUMAN_BASE_URL = "https://дневник.образование33.рф"

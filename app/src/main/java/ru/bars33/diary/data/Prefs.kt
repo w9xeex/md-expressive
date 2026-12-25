@@ -63,7 +63,7 @@ class AppPrefs(context: Context) {
         set(value) = sp.edit().putBoolean(KEY_HIDE_IMPORTANT_TALK, value).apply()
 
     var floatingNavBar: Boolean
-        get() = sp.getBoolean(KEY_FLOATING_NAV, false)
+        get() = sp.getBoolean(KEY_FLOATING_NAV, true)
         set(value) = sp.edit().putBoolean(KEY_FLOATING_NAV, value).apply()
 
     var autoUpdateCheck: Boolean
@@ -115,20 +115,6 @@ class AppPrefs(context: Context) {
         get() = sp.getBoolean(KEY_EXTRA_EXPANDED, true)
         set(value) = sp.edit().putBoolean(KEY_EXTRA_EXPANDED, value).apply()
 
-    /** Тексты виджета для состояния «уроки кончились» и «выходной». */
-    var widgetAfterSchoolText: String
-        get() = sp.getString(KEY_WIDGET_AFTER_SCHOOL, "Уроки закончились").orEmpty()
-        set(value) = sp.edit().putString(KEY_WIDGET_AFTER_SCHOOL, value).apply()
-
-    var widgetWeekendText: String
-        get() = sp.getString(KEY_WIDGET_WEEKEND, "Выходной").orEmpty()
-        set(value) = sp.edit().putString(KEY_WIDGET_WEEKEND, value).apply()
-
-    /** Снимок расписания недели (JSON) для виджета. */
-    var widgetSnapshot: String
-        get() = sp.getString(KEY_WIDGET_SNAPSHOT, "").orEmpty()
-        set(value) = sp.edit().putString(KEY_WIDGET_SNAPSHOT, value).apply()
-
     private companion object {
         const val KEY_COOKIE = "cookie_header"
         const val KEY_CSRF = "csrf_token"
@@ -151,8 +137,5 @@ class AppPrefs(context: Context) {
         const val KEY_AVATAR_PATH = "avatar_path"
         const val KEY_APPEARANCE_EXPANDED = "profile_appearance_expanded"
         const val KEY_EXTRA_EXPANDED = "profile_extra_expanded"
-        const val KEY_WIDGET_AFTER_SCHOOL = "widget_after_school_text"
-        const val KEY_WIDGET_WEEKEND = "widget_weekend_text"
-        const val KEY_WIDGET_SNAPSHOT = "widget_snapshot"
     }
 }

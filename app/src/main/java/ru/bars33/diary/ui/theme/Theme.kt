@@ -126,7 +126,7 @@ private val AppShapes = Shapes(
 
 /**
  * Единая цветовая схема приложения: динамическая Material You (Android 12+)
- * или собственная светлая/тёмная палитра. Используется и в UI, и в виджете.
+ * или собственная светлая/тёмная палитра для интерфейса.
  */
 fun barsColorScheme(context: Context, darkTheme: Boolean, dynamicColor: Boolean): ColorScheme =
     when {

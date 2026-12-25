@@ -27,7 +27,7 @@ data class AppearanceSettings(
     val showLessonTopics: Boolean = true,
     val animationSpeed: AnimationSpeed = AnimationSpeed.NORMAL,
     val hideImportantTalk: Boolean = false,
-    val floatingNavBar: Boolean = false
+    val floatingNavBar: Boolean = true
 )
 
 val LocalAppearance = staticCompositionLocalOf { AppearanceSettings() }

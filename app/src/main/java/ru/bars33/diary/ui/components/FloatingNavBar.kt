@@ -1,5 +1,6 @@
 package ru.bars33.diary.ui.components
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
@@ -59,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import ru.bars33.diary.ui.LocalAppearance
 import ru.bars33.diary.ui.MainTab
 import ru.bars33.diary.ui.nearestTabIndex
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private const val BAR_HEIGHT_DP = 72f
@@ -69,8 +71,9 @@ private const val INDICATOR_HEIGHT_DP = 56f
  *
  * Индикатор-капсула можно перетаскивать по панели: он следует за пальцем, слегка
  * увеличивается, не выходит за края панели; подсвеченная вкладка меняется сразу,
- * с лёгкой вибрацией. При отпускании индикатор пружиной встаёт под ближайшую
- * вкладку и открывает её экран. Обычное нажатие тоже работает.
+ * с лёгкой вибрацией. При отпускании индикатор плавно встаёт под ближайшую
+ * вкладку и открывает её экран. При обычном нажатии индикатор плавно переезжает
+ * от прежней вкладки к выбранной, а цвет и размер иконок анимируются.
  */
 @Composable
 fun FloatingNavBar(
@@ -92,10 +95,13 @@ fun FloatingNavBar(
     val unselectedContent = colors.onSurfaceVariant
 
     var dragging by remember { mutableStateOf(false) }
+    // Вкладка под пальцем во время перетаскивания.
     var dragIndex by remember { mutableStateOf<Int?>(null) }
-    // Индекс, под которым показывается подсветка: во время перетаскивания — под пальцем,
-    // после отпускания — выбранный, пока состояние вкладки не догонит его.
-    val displayIndex = dragIndex ?: selectedTabIndex
+    // Вкладка, к которой индикатор едет после отпускания, пока состояние вкладки не догонит его.
+    var pendingIndex by remember { mutableStateOf<Int?>(null) }
+    // Индекс, под которым показывается подсветка: под пальцем при перетаскивании,
+    // затем целевая вкладка, затем выбранная вкладка из состояния.
+    val displayIndex = dragIndex ?: pendingIndex ?: selectedTabIndex
     val indicatorScale by animateFloatAsState(
         targetValue = if (dragging) 1.08f else 1f,
         animationSpec = spring(
@@ -141,9 +147,9 @@ fun FloatingNavBar(
             }
         }
 
-        // Сбрасываем локальную подсветку, когда выбранная вкладка догнала её.
-        LaunchedEffect(selected) {
-            if (dragIndex == selectedTabIndex) dragIndex = null
+        // Сбрасываем ожидающую вкладку, когда состояние вкладки догнало её.
+        LaunchedEffect(selectedTabIndex, pendingIndex) {
+            if (pendingIndex != null && selectedTabIndex == pendingIndex) pendingIndex = null
         }
 
         val minCenter = indicatorWidth / 2f + with(density) { 4.dp.toPx() }
@@ -152,7 +158,8 @@ fun FloatingNavBar(
         fun finishDrag() {
             val index = nearestTabIndex(indicatorCenter, itemWidth, tabs.size)
             dragging = false
-            dragIndex = index
+            dragIndex = null
+            pendingIndex = index
             onSelect(tabs[index])
         }
 
@@ -162,34 +169,52 @@ fun FloatingNavBar(
                 .pointerInput(widthPx, itemWidth, indicatorWidth) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
-                        // Касание сразу переносит индикатор под палец и подсвечивает вкладку.
-                        dragging = true
-                        indicatorCenter = down.position.x.coerceIn(minCenter, maxCenter)
-                        dragIndex = ((down.position.x / itemWidth).toInt())
-                            .coerceIn(0, tabs.lastIndex)
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        val touchSlop = viewConfiguration.touchSlop
+                        var dragStarted = false
 
                         while (true) {
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
                             if (!change.pressed) {
                                 change.consume()
-                                finishDrag()
+                                if (dragStarted) {
+                                    finishDrag()
+                                } else {
+                                    // Обычное нажатие: не переставляем индикатор под палец,
+                                    // а даём ему плавно переехать к выбранной вкладке.
+                                    val index = ((down.position.x / itemWidth).toInt())
+                                        .coerceIn(0, tabs.lastIndex)
+                                    onSelect(tabs[index])
+                                }
                                 break
                             }
-                            val deltaX = change.position.x - change.previousPosition.x
-                            if (deltaX != 0f) {
-                                val nextCenter = (indicatorCenter + deltaX)
-                                    .coerceIn(minCenter, maxCenter)
-                                indicatorCenter = nextCenter
-                                val index = ((nextCenter / itemWidth).toInt())
+
+                            val totalDx = change.position.x - down.position.x
+                            if (!dragStarted && abs(totalDx) > touchSlop) {
+                                dragStarted = true
+                                dragging = true
+                                pendingIndex = null
+                                indicatorCenter = change.position.x.coerceIn(minCenter, maxCenter)
+                                dragIndex = ((change.position.x / itemWidth).toInt())
                                     .coerceIn(0, tabs.lastIndex)
-                                if (index != dragIndex) {
-                                    dragIndex = index
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             }
-                            change.consume()
+
+                            if (dragStarted) {
+                                val deltaX = change.position.x - change.previousPosition.x
+                                if (deltaX != 0f) {
+                                    val nextCenter = (indicatorCenter + deltaX)
+                                        .coerceIn(minCenter, maxCenter)
+                                    indicatorCenter = nextCenter
+                                    val index = ((nextCenter / itemWidth).toInt())
+                                        .coerceIn(0, tabs.lastIndex)
+                                    if (index != dragIndex) {
+                                        dragIndex = index
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                }
+                                change.consume()
+                            }
                         }
                     }
                 }
@@ -217,6 +242,20 @@ fun FloatingNavBar(
             ) {
                 tabs.forEachIndexed { index, tab ->
                     val active = index == displayIndex
+                    val animMs = (durationMs / 2).coerceAtLeast(1)
+                    val contentColor by animateColorAsState(
+                        targetValue = if (active) selectedContent else unselectedContent,
+                        animationSpec = tween(durationMillis = animMs),
+                        label = "floatingTabContentColor"
+                    )
+                    val iconScale by animateFloatAsState(
+                        targetValue = if (active) 1.08f else 0.92f,
+                        animationSpec = tween(
+                            durationMillis = animMs,
+                            easing = FastOutSlowInEasing
+                        ),
+                        label = "floatingTabIconScale"
+                    )
                     Column(
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -225,14 +264,19 @@ fun FloatingNavBar(
                         Icon(
                             imageVector = floatingTabIcon(tab, active),
                             contentDescription = tab.label,
-                            tint = if (active) selectedContent else unselectedContent,
-                            modifier = Modifier.size(24.dp)
+                            tint = contentColor,
+                            modifier = Modifier
+                                .size(24.dp)
+                                .graphicsLayer {
+                                    scaleX = iconScale
+                                    scaleY = iconScale
+                                }
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
                             text = tab.label,
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (active) selectedContent else unselectedContent,
+                            color = contentColor,
                             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis

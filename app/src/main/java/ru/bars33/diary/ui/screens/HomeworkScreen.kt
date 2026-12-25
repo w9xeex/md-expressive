@@ -116,18 +116,18 @@ private fun homeworkEmptyInfo(noItemsAtAll: Boolean, filter: HomeworkFilter): Ho
     )
     filter == HomeworkFilter.TODO -> HomeworkEmptyInfo(
         icon = Icons.Rounded.CheckCircle,
-        title = "Всё выполнено!",
-        message = "Все задания на этой неделе отмечены как выполненные."
+        title = "На этот день всё выполнено!",
+        message = "Все задания на выбранный день отмечены как выполненные."
     )
     filter == HomeworkFilter.DONE -> HomeworkEmptyInfo(
         icon = Icons.Rounded.RadioButtonUnchecked,
-        title = "Пока ничего не выполнено",
-        message = "Отмечайте выполненные задания, и они появятся здесь."
+        title = "На этот день пока ничего не выполнено",
+        message = "Отмечайте выполненные задания за выбранный день, и они появятся здесь."
     )
     else -> HomeworkEmptyInfo(
         icon = Icons.Rounded.Assignment,
         title = "Заданий нет",
-        message = "На этой неделе домашних заданий нет."
+        message = "На выбранный день домашних заданий нет."
     )
 }
 

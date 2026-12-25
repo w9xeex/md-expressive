@@ -7,6 +7,7 @@ import android.provider.Settings
 import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,7 +25,6 @@ import ru.bars33.diary.data.DiaryDay
 import ru.bars33.diary.data.UpdateChecker
 import ru.bars33.diary.data.UpdateInfo
 import ru.bars33.diary.data.WeekData
-import ru.bars33.diary.data.WidgetStore
 import ru.bars33.diary.data.coerceVisibleDay
 import ru.bars33.diary.data.colorToHex
 import ru.bars33.diary.data.endOfWeek
@@ -32,7 +32,6 @@ import ru.bars33.diary.data.isNewerVersion
 import ru.bars33.diary.data.parseHexColor
 import ru.bars33.diary.data.periodStart
 import ru.bars33.diary.data.startOfWeek
-import ru.bars33.diary.widget.WidgetUpdater
 import java.io.File
 import java.time.LocalDate
 
@@ -88,8 +87,6 @@ data class UiState(
     val avatarPath: String? = null,
     val appearanceExpanded: Boolean = true,
     val extraExpanded: Boolean = true,
-    val widgetAfterSchoolText: String = "Уроки закончились",
-    val widgetWeekendText: String = "Выходной",
     val periodDays: List<DiaryDay> = emptyList(),
     val periodLoading: Boolean = false,
     val periodError: String? = null,
@@ -129,8 +126,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             avatarPath = prefs.avatarPath.takeIf { it.isNotBlank() },
             appearanceExpanded = prefs.appearanceExpanded,
             extraExpanded = prefs.extraExpanded,
-            widgetAfterSchoolText = prefs.widgetAfterSchoolText,
-            widgetWeekendText = prefs.widgetWeekendText,
             autoUpdateCheck = prefs.autoUpdateCheck,
             appearance = AppearanceSettings(
                 hideWeekends = prefs.hideWeekends,
@@ -266,7 +261,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val now = LocalDate.now()
         val weekStart = now.startOfWeek()
         val demoData = DemoData.weekData(weekStart)
-        saveWidgetSnapshot(weekStart, demoData.days)
         _uiState.update {
             it.copy(
                 phase = Phase.MAIN,
@@ -284,17 +278,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 loginError = null
             )
         }
-    }
-
-    /** Сохраняет снимок расписания для виджета и сразу его перерисовывает. */
-    private fun saveWidgetSnapshot(weekStart: LocalDate, days: List<DiaryDay>) {
-        WidgetStore.save(prefs, weekStart, days)
-        WidgetUpdater.updateNow(getApplication())
-    }
-
-    private fun refreshWidget(debounced: Boolean = false) {
-        val app = getApplication<Application>()
-        if (debounced) WidgetUpdater.updateDebounced(app) else WidgetUpdater.updateNow(app)
     }
 
     fun openEsia() {
@@ -361,7 +344,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
         if (current.isDemo) {
             val demoData = DemoData.weekData(current.weekStart)
-            saveWidgetSnapshot(current.weekStart, demoData.days)
             _uiState.update {
                 it.copy(
                     data = demoData,
@@ -418,13 +400,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     } else {
                         state
                     }
-                }
-                val updated = _uiState.value
-                if (updated.phase == Phase.MAIN && !updated.isDemo &&
-                    updated.weekStart == weekStart && updated.selectedChild == requestChild &&
-                    updated.data === data
-                ) {
-                    saveWidgetSnapshot(weekStart, data.days)
                 }
             } catch (e: ApiException) {
                 if (e.code == 401) {
@@ -525,13 +500,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun setThemeMode(mode: ThemeMode) {
         prefs.themeMode = mode.storageKey
         _uiState.update { it.copy(themeMode = mode) }
-        refreshWidget()
     }
 
     fun setDynamicColor(enabled: Boolean) {
         prefs.dynamicColor = enabled
         _uiState.update { it.copy(dynamicColor = enabled) }
-        refreshWidget()
     }
 
     // ---- Дополнительные настройки оформления ----
@@ -665,20 +638,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val map = _uiState.value.subjectColors + (subject to color)
         prefs.subjectColors = map.mapValues { colorToHex(it.value) }
         _uiState.update { it.copy(subjectColors = map) }
-        refreshWidget()
     }
 
     fun resetSubjectColor(subject: String) {
         val map = _uiState.value.subjectColors - subject
         prefs.subjectColors = map.mapValues { colorToHex(it.value) }
         _uiState.update { it.copy(subjectColors = map) }
-        refreshWidget()
     }
 
     fun resetAllSubjectColors() {
         prefs.subjectColors = emptyMap()
         _uiState.update { it.copy(subjectColors = emptyMap()) }
-        refreshWidget()
     }
 
     fun setAvatarFromUri(uri: Uri) {
@@ -711,18 +681,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(extraExpanded = expanded) }
     }
 
-    fun setWidgetAfterSchoolText(text: String) {
-        prefs.widgetAfterSchoolText = text
-        _uiState.update { it.copy(widgetAfterSchoolText = text) }
-        refreshWidget(debounced = true)
-    }
-
-    fun setWidgetWeekendText(text: String) {
-        prefs.widgetWeekendText = text
-        _uiState.update { it.copy(widgetWeekendText = text) }
-        refreshWidget(debounced = true)
-    }
-
     fun clearAllHomeworkEdits() {
         prefs.homeworkEdits = emptyMap()
         _uiState.update { it.copy(homeworkEdits = emptyMap()) }
@@ -732,7 +690,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     // Оценки предмета за период и переход в дневник
     // ---------------------------------------------------------------------
 
-    /** Загружает дневник за текущий учебный период, чтобы показать даты оценок предмета. */
+    /**
+     * Загружает дневник за текущий учебный период (триместр/четверть), чтобы показать
+     * все оценки предмета с датами и темами уроков. Период запрашивается одним запросом
+     * за весь диапазон: дробление на недели создаёт слишком много запросов и сервер
+     * отвечает 429 (слишком много запросов).
+     */
     fun ensurePeriodLoaded() {
         val state = _uiState.value
         if (state.isDemo) return
@@ -741,25 +704,49 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             ?: user.children.firstOrNull()
             ?: return
         val today = LocalDate.now()
-        val key = "${child.id}|$today"
+        val start = periodStart(today, state.data.averages?.subPeriod.orEmpty())
+        val key = "${child.id}|$today|$start"
         if (key == periodKey || state.periodLoading) return
+        val requestChild = state.selectedChild
         periodKey = key
         _uiState.update { it.copy(periodLoading = true, periodError = null) }
         viewModelScope.launch {
             try {
                 val days = withContext(Dispatchers.IO) {
-                    api.diary(child.id, periodStart(today), today)
+                    api.diary(child.id, start, today)
                 }
-                _uiState.update {
-                    it.copy(periodDays = days, periodLoading = false, periodError = null)
+                val merged = days.associateBy { it.date }.values.sortedBy { it.date }
+                _uiState.update { current ->
+                    if (current.selectedChild == requestChild) {
+                        current.copy(periodDays = merged, periodLoading = false, periodError = null)
+                    } else {
+                        current
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ApiException) {
+                if (e.code == 401) {
+                    periodKey = null
+                    onSessionExpired()
+                } else {
+                    periodKey = null
+                    _uiState.update { current ->
+                        if (current.selectedChild == requestChild) {
+                            current.copy(periodLoading = false, periodError = stateMessage(e))
+                        } else {
+                            current
+                        }
+                    }
                 }
             } catch (e: Exception) {
                 periodKey = null
-                _uiState.update {
-                    it.copy(
-                        periodLoading = false,
-                        periodError = stateMessage(e)
-                    )
+                _uiState.update { current ->
+                    if (current.selectedChild == requestChild) {
+                        current.copy(periodLoading = false, periodError = stateMessage(e))
+                    } else {
+                        current
+                    }
                 }
             }
         }
@@ -783,24 +770,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(highlightLessonDate = null, highlightLessonId = null)
         }
-    }
-
-    /** Открывает «Дневник» на сегодняшнем дне (например, по тапу на виджет). */
-    fun openToday() {
-        val now = LocalDate.now()
-        val newStart = now.startOfWeek()
-        val current = _uiState.value
-        val weekChanged = current.weekStart != newStart
-        _uiState.update {
-            it.copy(
-                tab = MainTab.DIARY,
-                weekStart = newStart,
-                selectedDay = visibleDay(now),
-                data = if (weekChanged) WeekData() else it.data,
-                error = if (weekChanged) null else it.error
-            )
-        }
-        if (weekChanged && current.phase == Phase.MAIN) loadWeek()
     }
 
     fun logout() {

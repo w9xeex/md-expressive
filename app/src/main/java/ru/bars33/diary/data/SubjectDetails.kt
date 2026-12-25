@@ -23,15 +23,46 @@ fun parseHexColor(input: String): Int? {
 fun colorToHex(color: Int): String =
     String.format(Locale.ROOT, "#%06X", color and 0xFFFFFF)
 
+/** Начало учебного года для даты: 1 сентября текущего или предыдущего года. */
+fun academicYearStart(date: LocalDate): LocalDate =
+    if (date.monthValue >= 9) LocalDate.of(date.year, 9, 1) else LocalDate.of(date.year - 1, 9, 1)
+
 /**
- * Начало текущего учебного периода (четверти) для загрузки дневника за период.
- * Нужно, чтобы показать оценки предмета с датами, если API не отдаёт их отдельно.
+ * Начало текущего учебного периода (четверти/триместра/полугодия).
+ *
+ * Границы берутся с небольшим запасом вперёд (раньше официального старта), потому что
+ * в разных школах даты начала периода немного плавают. Если название периода неизвестно,
+ * берётся начало учебного года — так все оценки текущего триместра точно попадут в выборку.
  */
-fun periodStart(date: LocalDate): LocalDate = when (date.monthValue) {
-    9, 10 -> LocalDate.of(date.year, 9, 1)
-    11, 12 -> LocalDate.of(date.year, 11, 1)
-    1, 2, 3 -> LocalDate.of(date.year, 1, 1)
-    else -> LocalDate.of(date.year, 4, 1)
+fun periodStart(date: LocalDate, periodName: String = ""): LocalDate {
+    val normalized = periodName.lowercase(Locale.ROOT).replace('ё', 'е')
+    val number = Regex("\\d+").find(normalized)?.value?.toIntOrNull()
+    if (number != null) {
+        val yearStart = academicYearStart(date)
+        val candidate = when {
+            "триместр" in normalized -> when (number) {
+                1 -> yearStart
+                2 -> yearStart.plusMonths(2)
+                3 -> yearStart.plusMonths(4)
+                else -> null
+            }
+            "четверт" in normalized -> when (number) {
+                1 -> yearStart
+                2 -> yearStart.plusMonths(1).plusDays(14)
+                3 -> yearStart.plusMonths(4)
+                4 -> yearStart.plusMonths(6)
+                else -> null
+            }
+            "полугод" in normalized -> when (number) {
+                1 -> yearStart
+                2 -> yearStart.plusMonths(3).plusDays(14)
+                else -> null
+            }
+            else -> null
+        }
+        if (candidate != null && !candidate.isAfter(date)) return candidate
+    }
+    return academicYearStart(date)
 }
 
 data class SubjectMark(

@@ -68,19 +68,11 @@ import ru.bars33.diary.ui.theme.Bars33Theme
 
 @Composable
 fun BarsApp(
-    viewModel: AppViewModel = viewModel(),
-    openToday: Boolean = false,
-    onOpenTodayHandled: () -> Unit = {}
+    viewModel: AppViewModel = viewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     LaunchedEffect(state.phase) {
         if (state.phase == Phase.MAIN) viewModel.autoCheckUpdates()
-    }
-    LaunchedEffect(openToday, state.phase) {
-        if (openToday && state.phase == Phase.MAIN) {
-            viewModel.openToday()
-            onOpenTodayHandled()
-        }
     }
     val systemDark = isSystemInDarkTheme()
     val darkTheme = when (state.themeMode) {

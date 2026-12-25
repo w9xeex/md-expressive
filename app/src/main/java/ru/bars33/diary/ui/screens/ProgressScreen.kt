@@ -236,8 +236,8 @@ private fun ProgressContent(
     }
     var sheetSubject by rememberSaveable { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(state.selectedChild, state.isDemo) {
-        viewModel.ensurePeriodLoaded()
+    LaunchedEffect(state.selectedChild, state.isDemo, state.data.averages?.subPeriod) {
+        if (!state.isDemo && state.data.averages != null) viewModel.ensurePeriodLoaded()
     }
     LaunchedEffect(weekStart, state.selectedDay, state.progressMode) {
         if (!selectedInWeek) viewModel.selectDay(weekStart)
@@ -605,29 +605,44 @@ private fun SubjectSheetContent(
         }
         Spacer(Modifier.height(8.dp))
 
+        if (state.periodError != null) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = colors.errorContainer
+            ) {
+                Row(
+                    modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Не удалось загрузить все оценки за период: ${state.periodError}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onErrorContainer,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = { viewModel.ensurePeriodLoaded() }) {
+                        Text("Повторить")
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+
         when {
             marks.isEmpty() && state.periodLoading -> {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.width(10.dp))
                     Text(
-                        text = "Загружаем оценки за период…",
+                        text = "Загружаем все оценки за период…",
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.onSurfaceVariant
                     )
                 }
             }
 
-            marks.isEmpty() && state.periodError != null -> {
-                Text(
-                    text = "Не удалось загрузить дневник за период: ${state.periodError}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.error
-                )
-                TextButton(onClick = { viewModel.ensurePeriodLoaded() }) {
-                    Text("Повторить")
-                }
-            }
+            marks.isEmpty() && state.periodError != null -> Unit
 
             marks.isEmpty() -> {
                 Text(
