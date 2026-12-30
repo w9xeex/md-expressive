@@ -13,8 +13,8 @@ android {
         applicationId = "ru.bars33.diary"
         minSdk = 26
         targetSdk = 35
-        versionCode = 14
-        versionName = "1.5.4"
+        versionCode = 18
+        versionName = "1.8.0"
 
         vectorDrawables {
             useSupportLibrary = true

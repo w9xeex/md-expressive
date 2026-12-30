@@ -1,8 +1,18 @@
 package ru.bars33.diary.ui.screens
 
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,11 +37,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Assignment
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EventBusy
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Room
@@ -46,8 +58,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -67,7 +81,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -83,16 +99,22 @@ import ru.bars33.diary.data.dayTitle
 import ru.bars33.diary.data.formatRoom
 import ru.bars33.diary.data.withoutImportantTalk
 import ru.bars33.diary.data.homeworkItems
+import ru.bars33.diary.data.homeworkItemsWithEdits
+import ru.bars33.diary.data.isImportantTalk
 import ru.bars33.diary.data.relativeDayLabel
 import ru.bars33.diary.ui.AppViewModel
+import ru.bars33.diary.ui.DiaryBlock
 import ru.bars33.diary.ui.LocalAppearance
+import ru.bars33.diary.ui.MainTab
 import ru.bars33.diary.ui.UiState
 import ru.bars33.diary.ui.components.ChildSelector
 import ru.bars33.diary.ui.components.DayChipRow
 import ru.bars33.diary.ui.components.EmptyState
 import ru.bars33.diary.ui.components.ErrorBanner
+import ru.bars33.diary.ui.components.ExpressiveIconButton
 import ru.bars33.diary.ui.components.GradeBadge
 import ru.bars33.diary.ui.components.LoadingState
+import ru.bars33.diary.ui.components.M3CircularWavyLoader
 import ru.bars33.diary.ui.components.MetaText
 import ru.bars33.diary.ui.components.SectionHeader
 import ru.bars33.diary.ui.components.TextWithLinks
@@ -111,6 +133,7 @@ fun DiaryScreen(
     listState: LazyListState = rememberLazyListState()
 ) {
     val colors = MaterialTheme.colorScheme
+    val appearance = LocalAppearance.current
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
     val user = state.user
     val child = user?.children?.getOrNull(state.selectedChild) ?: user?.children?.firstOrNull()
@@ -142,18 +165,38 @@ fun DiaryScreen(
         topBar = {
             LargeTopAppBar(
                 title = {
-                    Column {
+                    Column(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .pointerInput(appearance.privacyEnabled) {
+                                detectTapGestures(
+                                    onDoubleTap = {
+                                        viewModel.setPrivacyEnabled(!appearance.privacyEnabled)
+                                    }
+                                )
+                            }
+                    ) {
                         Text(
-                            text = if (showSchedule) "Расписание" else "Дневник",
+                            text = if (showSchedule) "Расписание" else "Главное меню",
                             style = MaterialTheme.typography.headlineMedium,
                             fontWeight = FontWeight.Bold
                         )
-                        val subtitle = when {
+                        val rawSubtitle = when {
                             state.isDemo -> "Демо-режим" + child?.name?.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
                             child != null -> listOf(child.name, child.school)
                                 .filter { it.isNotBlank() }
                                 .joinToString(" · ")
                             else -> "Оценки и уроки"
+                        }
+                        val childName = child?.name.orEmpty()
+                        val childSchool = child?.school.orEmpty()
+                        val subtitle = when {
+                            appearance.hideName && appearance.hideSchool -> "•••••• · ••••••"
+                            appearance.hideName && childName.isNotBlank() -> rawSubtitle.replace(childName, "••••••")
+                            appearance.hideSchool && childSchool.isNotBlank() -> rawSubtitle.replace(childSchool, "••••••")
+                            appearance.hideName && child == null -> "Демо-режим".takeIf { state.isDemo } ?: "••••••"
+                            appearance.hideSchool && child == null -> "Демо-режим".takeIf { state.isDemo } ?: "••••••"
+                            else -> rawSubtitle
                         }
                         if (subtitle.isNotBlank()) {
                             Text(
@@ -168,7 +211,7 @@ fun DiaryScreen(
                 },
                 actions = {
                     if (!showSchedule) {
-                        IconButton(
+                        ExpressiveIconButton(
                             onClick = { showHomeworkEditor = true },
                             enabled = hasData
                         ) {
@@ -176,14 +219,14 @@ fun DiaryScreen(
                         }
                     }
                     if (state.isRefreshing) {
-                        CircularProgressIndicator(
+                        M3CircularWavyLoader(
                             modifier = Modifier
                                 .padding(end = 16.dp)
                                 .size(22.dp),
-                            strokeWidth = 2.dp
+                            size = 22.dp
                         )
                     } else {
-                        IconButton(
+                        ExpressiveIconButton(
                             onClick = viewModel::refresh,
                             enabled = !state.isLoading
                         ) {
@@ -285,7 +328,7 @@ private fun DiaryModeSwitcher(
             shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
             icon = {}
         ) {
-            Text("Дневник", maxLines = 1)
+            Text("Главное", maxLines = 1)
         }
         SegmentedButton(
             selected = showSchedule,
@@ -298,6 +341,22 @@ private fun DiaryModeSwitcher(
     }
 }
 
+@Composable
+private fun AnimatedEntry(content: @Composable () -> Unit) {
+    val visibleState = remember { androidx.compose.animation.core.MutableTransitionState(false) }
+    visibleState.targetState = true
+    AnimatedVisibility(
+        visibleState = visibleState,
+        enter = fadeIn(androidx.compose.animation.core.tween(280)) +
+            expandVertically(spring(dampingRatio = 0.82f, stiffness = 360f)),
+        exit = fadeOut(androidx.compose.animation.core.tween(160)) +
+            shrinkVertically(spring(dampingRatio = 0.9f, stiffness = 420f))
+    ) {
+        content()
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DiaryContent(
     state: UiState,
@@ -317,15 +376,12 @@ private fun DiaryContent(
     val selectedDay = daysByDate[selectedDate]
     val children = state.user?.children.orEmpty()
     val stats = remember(days) { calculateWeekStats(days) }
+    var sheetSubject by rememberSaveable { mutableStateOf<String?>(null) }
+    var sheetLessonId by rememberSaveable { mutableStateOf<String?>(null) }
+    var sheetLessonDate by rememberSaveable { mutableStateOf<Long?>(null) }
 
-    // Переход из оценки: прокручиваем к карточке выбранного дня.
-    LaunchedEffect(state.highlightLessonId, state.highlightLessonDate) {
-        if (state.highlightLessonId != null) {
-            val itemsBefore = (if (children.size > 1) 1 else 0) + 1 +
-                (if (state.error != null) 1 else 0) +
-                (if (appearance.showWeekAverage) 1 else 0) + 1 + 1
-            runCatching { listState.animateScrollToItem(itemsBefore) }
-        }
+    LaunchedEffect(sheetSubject) {
+        if (sheetSubject != null) viewModel.ensurePeriodLoaded()
     }
 
     LazyColumn(
@@ -341,21 +397,14 @@ private fun DiaryContent(
     ) {
         if (children.size > 1) {
             item(key = "child") {
-                ChildSelector(
-                    children = children,
-                    selectedIndex = state.selectedChild,
-                    onSelect = viewModel::selectChild
-                )
+                AnimatedEntry {
+                    ChildSelector(
+                        children = children,
+                        selectedIndex = state.selectedChild,
+                        onSelect = viewModel::selectChild
+                    )
+                }
             }
-        }
-
-        item(key = "week") {
-            WeekSwitcher(
-                weekStart = state.weekStart,
-                onPrevious = { viewModel.changeWeek(-1) },
-                onNext = { viewModel.changeWeek(1) },
-                onCurrent = viewModel::goToCurrentWeek
-            )
         }
 
         if (state.error != null) {
@@ -364,61 +413,384 @@ private fun DiaryContent(
             }
         }
 
-        if (appearance.showWeekAverage) {
-            item(key = "summary") {
-                WeekSummaryCard(
-                    stats = stats,
-                    fallbackAverage = state.data.averages?.total,
-                    subPeriod = state.data.averages?.subPeriod.orEmpty()
-                )
-            }
-        }
-
-        item(key = "day-chips") {
-            DayChipRow(
-                weekStart = state.weekStart,
-                selectedDate = selectedDate,
-                daysWithContent = remember(daysByDate) {
-                    daysByDate.filterValues { it.lessons.isNotEmpty() }.keys
-                },
-                onSelectDate = { viewModel.selectDay(it) },
-                showWeekends = !LocalAppearance.current.hideWeekends
-            )
-        }
-
-        item(key = "days-header") {
-            val daysWithLessons = days.count { it.lessons.isNotEmpty() }
-            SectionHeader(
-                title = "Уроки и оценки",
-                trailing = {
-                    if (daysWithLessons > 0) {
-                        Text(
-                            text = "$daysWithLessons ${pluralize(daysWithLessons, "день", "дня", "дней")} с уроками",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.onSurfaceVariant
+        // Порядок блоков главного экрана настраивается в «Профиль → Оформление → Блоки главного экрана».
+        appearance.diaryBlocks.forEach { block ->
+            when (block) {
+                DiaryBlock.WEEK -> item(key = "week") {
+                    AnimatedEntry {
+                        WeekSwitcher(
+                            weekStart = state.weekStart,
+                            onPrevious = { viewModel.changeWeek(-1) },
+                            onNext = { viewModel.changeWeek(1) },
+                            onCurrent = viewModel::goToCurrentWeek
                         )
                     }
                 }
+
+                DiaryBlock.OVERVIEW -> item(key = "overview") {
+                    AnimatedEntry {
+                        OverviewCards(
+                            state = state,
+                            stats = stats,
+                            days = days,
+                            selectedDay = selectedDate,
+                            viewModel = viewModel
+                        )
+                    }
+                }
+
+                DiaryBlock.SUMMARY -> if (appearance.showWeekAverage) {
+                    item(key = "summary") {
+                        AnimatedEntry {
+                            WeekSummaryCard(
+                                stats = stats,
+                                fallbackAverage = state.data.averages?.total,
+                                subPeriod = state.data.averages?.subPeriod.orEmpty()
+                            )
+                        }
+                    }
+                }
+
+                DiaryBlock.CHIPS -> item(key = "day-chips") {
+                    AnimatedEntry {
+                        DayChipRow(
+                            weekStart = state.weekStart,
+                            selectedDate = selectedDate,
+                            daysWithContent = remember(daysByDate) {
+                                daysByDate.filterValues { it.lessons.isNotEmpty() }.keys
+                            },
+                            onSelectDate = { viewModel.selectDay(it) },
+                            showWeekends = !appearance.hideWeekends
+                        )
+                    }
+                }
+
+                DiaryBlock.RECENT -> item(key = "recent") {
+                    AnimatedEntry {
+                        RecentMarksCard(days = days)
+                    }
+                }
+
+                DiaryBlock.DAYS -> {
+                    item(key = "days-header") {
+                        val daysWithLessons = days.count { it.lessons.isNotEmpty() }
+                        SectionHeader(
+                            title = "Уроки и оценки",
+                            trailing = {
+                                if (daysWithLessons > 0 && !appearance.hideLessons) {
+                                    Text(
+                                        text = "$daysWithLessons ${pluralize(daysWithLessons, "день", "дня", "дней")} с уроками",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = colors.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        )
+                    }
+                    when {
+                        appearance.hideLessons -> item(key = "days-private") {
+                            PrivateContentCard(
+                                title = "Уроки скрыты",
+                                message = "Режим приватности скрывает расписание и список уроков. Отключите его в настройках или двойным тапом по имени."
+                            )
+                        }
+
+                        days.isEmpty() -> item(key = "days-empty") {
+                            EmptyState(
+                                icon = Icons.Rounded.EventBusy,
+                                title = "На этой неделе нет данных",
+                                message = "Возможно, уроки ещё не добавлены или неделя выходная. Попробуйте выбрать другую неделю."
+                            )
+                        }
+
+                        else -> item(key = "selected-day-${selectedDate.toEpochDay()}") {
+                            AnimatedEntry {
+                                DaySection(
+                                    day = selectedDay ?: DiaryDay(date = selectedDate),
+                                    homeworkEdits = state.homeworkEdits,
+                                    viewModel = viewModel,
+                                    highlightDate = state.highlightLessonDate,
+                                    highlightLessonId = state.highlightLessonId,
+                                    onOpenLesson = { date, lesson ->
+                                        sheetLessonDate = date.toEpochDay()
+                                        sheetLessonId = lesson.id
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    val openLessonDate = sheetLessonDate
+    val openLesson = if (sheetLessonId != null && openLessonDate != null) {
+        daysByDate[LocalDate.ofEpochDay(openLessonDate)]?.lessons?.firstOrNull { it.id == sheetLessonId }
+    } else {
+        null
+    }
+    if (openLesson != null && openLessonDate != null) {
+        LessonDetailSheet(
+            lesson = openLesson,
+            date = LocalDate.ofEpochDay(openLessonDate),
+            state = state,
+            onEditHomework = {
+                val date = LocalDate.ofEpochDay(openLessonDate)
+                val lessonId = openLesson.id
+                sheetLessonId = null
+                sheetLessonDate = null
+                viewModel.selectLessonForEdit(date, lessonId)
+            },
+            onOpenSubjectStats = {
+                val subject = openLesson.discipline
+                sheetLessonId = null
+                sheetLessonDate = null
+                sheetSubject = subject
+            },
+            onDismiss = {
+                sheetLessonId = null
+                sheetLessonDate = null
+            }
+        )
+    }
+
+    val openSubject = sheetSubject
+    if (openSubject != null) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { sheetSubject = null },
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+        ) {
+            SubjectSheetContent(
+                subject = openSubject,
+                state = state,
+                viewModel = viewModel,
+                onOpenLesson = { date, lessonId ->
+                    viewModel.openDiaryForLesson(date, lessonId)
+                    sheetSubject = null
+                },
+                onDismiss = { sheetSubject = null }
             )
         }
+    }
+}
 
-        if (days.isEmpty()) {
-            item(key = "days-empty") {
-                EmptyState(
-                    icon = Icons.Rounded.EventBusy,
-                    title = "На этой неделе нет данных",
-                    message = "Возможно, уроки ещё не добавлены или неделя выходная. Попробуйте выбрать другую неделю."
-                )
+/** Плашка «содержимое скрыто режимом приватности». */
+@Composable
+internal fun PrivateContentCard(title: String, message: String) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.extraLarge,
+        color = colors.surfaceContainerLow,
+        contentColor = colors.onSurface
+    ) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Lock,
+                contentDescription = null,
+                tint = colors.primary,
+                modifier = Modifier.size(32.dp)
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+        }
+    }
+}
+
+@Composable
+private fun OverviewCards(
+    state: UiState,
+    stats: WeekStats,
+    days: List<DiaryDay>,
+    selectedDay: LocalDate,
+    viewModel: AppViewModel
+) {
+    val colors = MaterialTheme.colorScheme
+    val appearance = LocalAppearance.current
+    val average = stats.average ?: state.data.averages?.total
+    val pendingHomework = remember(days, state.homeworkEdits, state.homeworkDone, appearance.hideImportantTalk) {
+        homeworkItemsWithEdits(days, state.homeworkEdits)
+            .filterNot { appearance.hideImportantTalk && it.lesson.isImportantTalk() }
+            .count { it.key !in state.homeworkDone }
+    }
+    val lessonsToday = remember(days, selectedDay) {
+        days.firstOrNull { it.date == selectedDay }?.lessons?.size ?: 0
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            KeyMetricCard(
+                title = "Средний балл",
+                value = when {
+                    appearance.hideMarks -> "•.••"
+                    average != null -> formatAverage(average)
+                    else -> "—"
+                },
+                subtitle = state.data.averages?.subPeriod?.takeIf { it.isNotBlank() } ?: "за неделю",
+                container = colors.primaryContainer,
+                content = colors.onPrimaryContainer,
+                onClick = { viewModel.selectTab(MainTab.PROGRESS) },
+                modifier = Modifier.weight(1f)
+            )
+            KeyMetricCard(
+                title = "Оценки за неделю",
+                value = if (appearance.hideMarks) "•" else stats.counts.values.sum().toString(),
+                subtitle = "5: ${stats.counts[5] ?: 0} · 4: ${stats.counts[4] ?: 0} · 3: ${stats.counts[3] ?: 0} · 2: ${stats.counts[2] ?: 0}",
+                container = colors.secondaryContainer,
+                content = colors.onSecondaryContainer,
+                onClick = { viewModel.selectTab(MainTab.PROGRESS) },
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            KeyMetricCard(
+                title = "Домашние задания",
+                value = if (appearance.hideHomework) "••" else pendingHomework.toString(),
+                subtitle = if (pendingHomework == 0) "всё выполнено" else "осталось сделать",
+                container = colors.tertiaryContainer,
+                content = colors.onTertiaryContainer,
+                onClick = { viewModel.selectTab(MainTab.HOMEWORK) },
+                modifier = Modifier.weight(1f)
+            )
+            KeyMetricCard(
+                title = "Уроков в выбранный день",
+                value = if (appearance.hideLessons) "••" else lessonsToday.toString(),
+                subtitle = dayTitle(selectedDay),
+                container = colors.surfaceContainerHigh,
+                content = colors.onSurface,
+                onClick = { viewModel.selectTab(MainTab.DIARY) },
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun KeyMetricCard(
+    title: String,
+    value: String,
+    subtitle: String,
+    container: Color,
+    content: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier
+            .clip(MaterialTheme.shapes.large)
+            .clickable(onClick = onClick),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = container, contentColor = content)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelMedium,
+                color = content.copy(alpha = 0.8f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = value,
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                color = content
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = content.copy(alpha = 0.8f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun RecentMarksCard(days: List<DiaryDay>) {
+    val colors = MaterialTheme.colorScheme
+    val recent = remember(days) {
+        days.sortedByDescending { it.date }.flatMap { day ->
+            day.lessons.sortedBy { it.number }.flatMap { lesson ->
+                lesson.marks.map { mark -> Triple(day.date, lesson, mark) }
             }
-        } else {
-            item(key = "selected-day-${selectedDate.toEpochDay()}") {
-                DaySection(
-                    day = selectedDay ?: DiaryDay(date = selectedDate),
-                    homeworkEdits = state.homeworkEdits,
-                    viewModel = viewModel,
-                    highlightDate = state.highlightLessonDate,
-                    highlightLessonId = state.highlightLessonId
-                )
+        }.take(6)
+    }
+    if (recent.isEmpty()) return
+    Column(modifier = Modifier.fillMaxWidth()) {
+        SectionHeader(title = "Последние оценки")
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.extraLarge,
+            colors = CardDefaults.cardColors(
+                containerColor = colors.surfaceContainerLow,
+                contentColor = colors.onSurface
+            )
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
+            ) {
+                recent.forEachIndexed { index, (date, lesson, mark) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        GradeBadge(mark.value, size = 34.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = lesson.discipline,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            val subtitle = buildString {
+                                append(dayTitle(date))
+                                if (mark.description.isNotBlank()) {
+                                    append(" · ")
+                                    append(mark.description)
+                                }
+                            }
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    if (index != recent.lastIndex) {
+                        HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
+                    }
+                }
             }
         }
     }
@@ -431,8 +803,12 @@ private fun WeekSummaryCard(
     subPeriod: String
 ) {
     val colors = MaterialTheme.colorScheme
+    val hideMarks = LocalAppearance.current.hideMarks
     val average = stats.average ?: fallbackAverage
     Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(spring(dampingRatio = 0.82f, stiffness = 380f)),
         shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.cardColors(containerColor = colors.primaryContainer)
     ) {
@@ -451,7 +827,7 @@ private fun WeekSummaryCard(
                     Spacer(Modifier.height(2.dp))
                     Row(verticalAlignment = Alignment.Bottom) {
                         Text(
-                            text = average?.let(::formatAverage) ?: "—",
+                            text = if (hideMarks) "•.••" else average?.let(::formatAverage) ?: "—",
                             style = MaterialTheme.typography.displaySmall,
                             fontWeight = FontWeight.Bold,
                             color = colors.onPrimaryContainer
@@ -497,7 +873,7 @@ private fun WeekSummaryCard(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
-                                text = count.toString(),
+                                text = if (hideMarks) "•" else count.toString(),
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = tone.content
@@ -529,7 +905,8 @@ private fun DaySection(
     homeworkEdits: Map<String, String>,
     viewModel: AppViewModel,
     highlightDate: LocalDate? = null,
-    highlightLessonId: String? = null
+    highlightLessonId: String? = null,
+    onOpenLesson: (LocalDate, Lesson) -> Unit = { _, _ -> }
 ) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth()) {
@@ -587,7 +964,8 @@ private fun DaySection(
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = MaterialTheme.shapes.large,
-                color = colors.surfaceContainerLow
+                color = colors.surfaceContainerLow,
+                contentColor = colors.onSurface
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
@@ -613,9 +991,9 @@ private fun DaySection(
                 day.lessons.sortedBy { it.number }.forEach { lesson ->
                     LessonCard(
                         lesson = lesson,
-                        dayKey = day.date.toEpochDay(),
                         highlighted = day.date == highlightDate && lesson.id == highlightLessonId,
-                        onEditHomework = { viewModel.selectLessonForEdit(day.date, lesson.id) }
+                        onEditHomework = { viewModel.selectLessonForEdit(day.date, lesson.id) },
+                        onOpenLesson = { onOpenLesson(day.date, lesson) }
                     )
                 }
             }
@@ -626,33 +1004,27 @@ private fun DaySection(
 @Composable
 private fun LessonCard(
     lesson: Lesson,
-    dayKey: Long,
     highlighted: Boolean = false,
-    onEditHomework: () -> Unit
+    onEditHomework: () -> Unit,
+    onOpenLesson: () -> Unit
 ) {
-    var expanded by rememberSaveable(dayKey, lesson.id) { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     val appearance = LocalAppearance.current
-    val clipboard = LocalClipboardManager.current
-    val context = LocalContext.current
     val tone = subjectTone(lesson.discipline)
-    val hasDetails = lesson.teacher.isNotBlank() ||
-        lesson.homework.isNotEmpty() ||
-        lesson.marks.any { it.description.isNotBlank() } ||
-        lesson.comment.isNotBlank() ||
-        lesson.attendance.isNotBlank()
     val shape = RoundedCornerShape(appearance.cornerRadiusDp.dp)
     val contentPadding = if (appearance.compactCards) 10.dp else 14.dp
+    val hasHomework = lesson.homework.isNotEmpty() && !appearance.hideHomework
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .clickable(enabled = hasDetails) { expanded = !expanded },
+            .clickable(onClick = onOpenLesson),
         shape = shape,
         border = if (highlighted) BorderStroke(2.dp, colors.primary) else null,
         colors = CardDefaults.cardColors(
-            containerColor = if (highlighted) colors.surfaceContainerHigh else colors.surfaceContainerLow
+            containerColor = if (highlighted) colors.surfaceContainerHigh else colors.surfaceContainerLow,
+            contentColor = colors.onSurface
         )
     ) {
         Column(
@@ -664,6 +1036,7 @@ private fun LessonCard(
                 Surface(
                     shape = RoundedCornerShape(appearance.cornerRadiusDp.dp * 0.7f),
                     color = tone.container,
+                    contentColor = tone.content,
                     modifier = Modifier.size(40.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -731,166 +1104,54 @@ private fun LessonCard(
                 }
             }
 
-            if (lesson.homework.isNotEmpty() || hasDetails) {
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (lesson.homework.isNotEmpty()) {
-                        Icon(
-                            imageVector = Icons.Rounded.Assignment,
-                            contentDescription = null,
-                            tint = colors.primary,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Spacer(Modifier.width(5.dp))
-                        Text(
-                            text = lesson.homework.first().replace('\n', ' '),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (hasDetails) {
-                            Spacer(Modifier.width(4.dp))
-                            IconButton(
-                                onClick = onEditHomework,
-                                modifier = Modifier.size(28.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Edit,
-                                    contentDescription = "Изменить домашнее задание",
-                                    tint = colors.primary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-                    } else {
-                        Spacer(Modifier.weight(1f))
-                    }
-                    if (hasDetails) {
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = if (expanded) "Свернуть" else "Подробнее",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.primary
-                        )
-                        Icon(
-                            imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                            contentDescription = null,
-                            tint = colors.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-            }
-
-            if (expanded && hasDetails) {
-                Spacer(Modifier.height(10.dp))
-                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
-                Spacer(Modifier.height(10.dp))
-                if (lesson.teacher.isNotBlank()) {
-                    MetaText(
-                        icon = Icons.Rounded.Person,
-                        text = lesson.teacher,
-                        modifier = Modifier.fillMaxWidth()
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (hasHomework) {
+                    Icon(
+                        imageVector = Icons.Rounded.Assignment,
+                        contentDescription = null,
+                        tint = colors.primary,
+                        modifier = Modifier.size(15.dp)
                     )
-                    Spacer(Modifier.height(6.dp))
-                }
-                if (lesson.marks.any { it.description.isNotBlank() }) {
-                    lesson.marks.forEach { mark ->
-                        Row(
-                            modifier = Modifier.padding(vertical = 3.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            GradeBadge(mark.value, size = 30.dp)
-                            Spacer(Modifier.width(10.dp))
-                            Text(
-                                text = mark.description.ifBlank { "Оценка" },
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(4.dp))
-                }
-                lesson.comment.takeIf { it.isNotBlank() }?.let { comment ->
-                    TextWithLinks(
-                        text = comment,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onSurfaceVariant
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = lesson.homework.first().replace('\n', ' '),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
-                    Spacer(Modifier.height(6.dp))
-                }
-                lesson.attendance.takeIf { it.isNotBlank() }?.let { attendance ->
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = colors.tertiaryContainer
+                    Spacer(Modifier.width(4.dp))
+                    IconButton(
+                        onClick = onEditHomework,
+                        modifier = Modifier.size(28.dp)
                     ) {
-                        Text(
-                            text = "Посещаемость: $attendance",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.onTertiaryContainer,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = "Изменить домашнее задание",
+                            tint = colors.primary,
+                            modifier = Modifier.size(16.dp)
                         )
                     }
-                    Spacer(Modifier.height(6.dp))
+                } else {
+                    Text(
+                        text = "Открыть оценки и задания",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
-                if (lesson.homework.isNotEmpty()) {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        color = colors.surfaceContainerHigh
-                    ) {
-                        Column(Modifier.padding(12.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Assignment,
-                                    contentDescription = null,
-                                    tint = colors.primary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = "Домашнее задание",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = colors.primary,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            lesson.homework.forEach { homework ->
-                                Spacer(Modifier.height(6.dp))
-                                Row(verticalAlignment = Alignment.Top) {
-                                    TextWithLinks(
-                                        text = homework,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    IconButton(
-                                        onClick = {
-                                            clipboard.setText(AnnotatedString(homework))
-                                            Toast.makeText(
-                                                context,
-                                                "Домашнее задание скопировано",
-                                                Toast.LENGTH_SHORT
-                                            ).show()
-                                        },
-                                        modifier = Modifier.size(30.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.ContentCopy,
-                                            contentDescription = "Копировать домашнее задание",
-                                            tint = colors.onSurfaceVariant,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                Spacer(Modifier.width(4.dp))
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = "Открыть предмет",
+                    tint = colors.primary,
+                    modifier = Modifier.size(20.dp)
+                )
             }
         }
     }
@@ -1069,7 +1330,8 @@ private fun HomeworkEditorDialog(
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            contentColor = MaterialTheme.colorScheme.onSurface
                         ) {
                             Column(Modifier.padding(12.dp)) {
                                 if (edited) {

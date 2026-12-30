@@ -278,7 +278,8 @@ internal fun ScheduleContent(
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = MaterialTheme.shapes.extraLarge,
-                    color = colors.surfaceContainerLow
+                    color = colors.surfaceContainerLow,
+                    contentColor = colors.onSurface
                 ) {
                     EmptyState(
                         icon = Icons.Rounded.EventBusy,
@@ -374,7 +375,7 @@ private fun ScheduleLessonCard(lesson: Lesson) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(appearance.cornerRadiusDp.dp),
-        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow)
+        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow, contentColor = colors.onSurface)
     ) {
         Row(
             modifier = Modifier

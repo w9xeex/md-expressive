@@ -1,11 +1,18 @@
 package ru.bars33.diary.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -84,22 +91,32 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import ru.bars33.diary.data.Child
+import ru.bars33.diary.data.GradeNotifier
 import ru.bars33.diary.data.UserInfo
 import ru.bars33.diary.data.colorToHex
 import ru.bars33.diary.data.initialsOf
 import ru.bars33.diary.ui.AnimationSpeed
 import ru.bars33.diary.ui.AppViewModel
+import ru.bars33.diary.ui.LocalAppearance
 import ru.bars33.diary.ui.ThemeMode
 import ru.bars33.diary.ui.UiState
 import ru.bars33.diary.ui.components.ChildSelector
 import ru.bars33.diary.ui.components.ErrorBanner
+import ru.bars33.diary.ui.components.ExpressiveButton
+import ru.bars33.diary.ui.components.ExpressiveFilledTonalButton
+import ru.bars33.diary.ui.components.ExpressiveSwitch
 import ru.bars33.diary.ui.components.LoadingState
-import ru.bars33.diary.ui.components.SectionHeader
+import ru.bars33.diary.ui.components.LocalThemeReveal
+import ru.bars33.diary.ui.components.M3CircularWavyLoader
+import ru.bars33.diary.ui.components.M3ExpressiveSlider
 import ru.bars33.diary.ui.components.SubjectColorPicker
 import ru.bars33.diary.ui.components.subjectTone
 import kotlin.math.roundToInt
@@ -115,6 +132,11 @@ fun ProfileScreen(
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
     var showLogoutDialog by rememberSaveable { mutableStateOf(false) }
     var showAboutDialog by rememberSaveable { mutableStateOf(false) }
+    // Все секции профиля при каждом заходе свёрнуты.
+    var appearanceExpanded by rememberSaveable { mutableStateOf(false) }
+    var extraExpanded by rememberSaveable { mutableStateOf(false) }
+    var colorsExpanded by rememberSaveable { mutableStateOf(false) }
+    var accountExpanded by rememberSaveable { mutableStateOf(false) }
     val user = state.user
     val child = user?.children?.getOrNull(state.selectedChild) ?: user?.children?.firstOrNull()
     val supportsDynamic = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
@@ -181,7 +203,10 @@ fun ProfileScreen(
                         isDemo = state.isDemo,
                         avatarPath = state.avatarPath,
                         onPickAvatar = pickAvatar,
-                        onRemoveAvatar = viewModel::removeAvatar
+                        onRemoveAvatar = viewModel::removeAvatar,
+                        onTogglePrivacy = {
+                            viewModel.setPrivacyEnabled(!state.appearance.privacyEnabled)
+                        }
                     )
                 }
                 if (user.children.size > 1) {
@@ -201,44 +226,71 @@ fun ProfileScreen(
                 item(key = "appearance-header") {
                     CollapsibleSectionHeader(
                         title = "Оформление",
-                        expanded = state.appearanceExpanded,
-                        onClick = { viewModel.setAppearanceExpanded(!state.appearanceExpanded) }
+                        expanded = appearanceExpanded,
+                        onClick = { appearanceExpanded = !appearanceExpanded }
                     )
                 }
                 item(key = "appearance") {
                     AnimatedVisibility(
-                        visible = state.appearanceExpanded,
+                        visible = appearanceExpanded,
                         enter = expandVertically() + fadeIn(),
                         exit = shrinkVertically() + fadeOut()
                     ) {
                         AppearanceCard(
                             state = state,
                             viewModel = viewModel,
-                            supportsDynamic = supportsDynamic
+                            supportsDynamic = supportsDynamic,
+                            themeReveal = LocalThemeReveal.current
                         )
                     }
                 }
                 item(key = "extra-header") {
                     CollapsibleSectionHeader(
                         title = "Дополнительно",
-                        expanded = state.extraExpanded,
-                        onClick = { viewModel.setExtraExpanded(!state.extraExpanded) }
+                        expanded = extraExpanded,
+                        onClick = { extraExpanded = !extraExpanded }
                     )
                 }
                 item(key = "extra") {
                     AnimatedVisibility(
-                        visible = state.extraExpanded,
+                        visible = extraExpanded,
                         enter = expandVertically() + fadeIn(),
                         exit = shrinkVertically() + fadeOut()
                     ) {
                         ExtraSettingsCard(state = state, viewModel = viewModel)
                     }
                 }
+                item(key = "colors-header") {
+                    CollapsibleSectionHeader(
+                        title = "Цвета предметов",
+                        expanded = colorsExpanded,
+                        onClick = { colorsExpanded = !colorsExpanded }
+                    )
+                }
+                item(key = "colors") {
+                    AnimatedVisibility(
+                        visible = colorsExpanded,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
+                        SubjectColorsCard(state = state, viewModel = viewModel)
+                    }
+                }
                 item(key = "account-header") {
-                    SectionHeader(title = "Аккаунт")
+                    CollapsibleSectionHeader(
+                        title = "Аккаунт",
+                        expanded = accountExpanded,
+                        onClick = { accountExpanded = !accountExpanded }
+                    )
                 }
                 item(key = "account") {
-                    AccountCard(state = state, child = child, user = user)
+                    AnimatedVisibility(
+                        visible = accountExpanded,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
+                        AccountCard(state = state, child = child, user = user)
+                    }
                 }
                 item(key = "actions") {
                     ActionsCard(
@@ -250,13 +302,13 @@ fun ProfileScreen(
                 }
                 item(key = "footer") {
                     Text(
-                        text = "МД Expressive · версия 1.5.4",
+                        text = "МД Expressive · версия 1.8.0",
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.onSurfaceVariant,
                         textAlign = TextAlign.Center,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 4.dp)
+                            .padding(top = 4.dp, bottom = 12.dp)
                     )
                 }
             }
@@ -285,16 +337,25 @@ private fun ProfileHeader(
     isDemo: Boolean,
     avatarPath: String?,
     onPickAvatar: () -> Unit,
-    onRemoveAvatar: () -> Unit
+    onRemoveAvatar: () -> Unit,
+    onTogglePrivacy: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
+    val appearance = LocalAppearance.current
+    val hideName = appearance.hideName
+    val hideSchool = appearance.hideSchool
     val avatarBitmap = remember(avatarPath) {
         avatarPath?.let { path ->
             runCatching { android.graphics.BitmapFactory.decodeFile(path) }.getOrNull()
         }
     }
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(spring(dampingRatio = 0.85f, stiffness = 420f))
+            .pointerInput(appearance.privacyEnabled) {
+                detectTapGestures(onDoubleTap = { onTogglePrivacy() })
+            },
         shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.cardColors(containerColor = colors.primaryContainer)
     ) {
@@ -346,7 +407,7 @@ private fun ProfileHeader(
                         Spacer(Modifier.height(6.dp))
                     }
                     Text(
-                        text = user.fio.ifBlank { "Ученик" },
+                        text = if (hideName) "••••••" else user.fio.ifBlank { "Ученик" },
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = colors.onPrimaryContainer
@@ -354,7 +415,7 @@ private fun ProfileHeader(
                     if (child != null && child.name.isNotBlank()) {
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = child.name,
+                            text = if (hideName) "•••• •••••" else child.name,
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.onPrimaryContainer.copy(alpha = 0.85f)
                         )
@@ -372,7 +433,7 @@ private fun ProfileHeader(
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = child.school,
+                        text = if (hideSchool) "•••••• •••••• ••••••••" else child.school,
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.onPrimaryContainer.copy(alpha = 0.85f)
                     )
@@ -421,13 +482,23 @@ private fun SettingIcon(icon: ImageVector) {
 private fun AppearanceCard(
     state: UiState,
     viewModel: AppViewModel,
-    supportsDynamic: Boolean
+    supportsDynamic: Boolean,
+    themeReveal: ru.bars33.diary.ui.components.ThemeRevealController?
 ) {
     val colors = MaterialTheme.colorScheme
+    val applyThemeChange: (() -> Unit) -> Unit = { change ->
+        if (state.appearance.themeReveal && themeReveal != null) {
+            themeReveal.reveal { change() }
+        } else {
+            change()
+        }
+    }
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(spring(dampingRatio = 0.85f, stiffness = 420f)),
         shape = MaterialTheme.shapes.extraLarge,
-        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow)
+        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow, contentColor = colors.onSurface)
     ) {
         Column(
             modifier = Modifier
@@ -455,7 +526,11 @@ private fun AppearanceCard(
                 ThemeMode.entries.forEachIndexed { index, mode ->
                     SegmentedButton(
                         selected = state.themeMode == mode,
-                        onClick = { viewModel.setThemeMode(mode) },
+                        onClick = {
+                            if (state.themeMode != mode) {
+                                applyThemeChange { viewModel.setThemeMode(mode) }
+                            }
+                        },
                         shape = SegmentedButtonDefaults.itemShape(
                             index = index,
                             count = ThemeMode.entries.size
@@ -492,9 +567,11 @@ private fun AppearanceCard(
                     )
                 }
                 Spacer(Modifier.width(8.dp))
-                Switch(
+                ExpressiveSwitch(
                     checked = state.dynamicColor && supportsDynamic,
-                    onCheckedChange = viewModel::setDynamicColor,
+                    onCheckedChange = { enabled ->
+                        applyThemeChange { viewModel.setDynamicColor(enabled) }
+                    },
                     enabled = supportsDynamic
                 )
             }
@@ -520,6 +597,10 @@ private fun AppearanceCard(
                 }
             }
 
+            Spacer(Modifier.height(14.dp))
+            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
+            Spacer(Modifier.height(8.dp))
+            AdvancedAppearanceSections(state = state, viewModel = viewModel)
         }
     }
 }
@@ -528,18 +609,45 @@ private fun AppearanceCard(
 @Composable
 private fun ExtraSettingsCard(state: UiState, viewModel: AppViewModel) {
     val colors = MaterialTheme.colorScheme
-    var colorDialogSubject by remember { mutableStateOf<String?>(null) }
-    val subjects = remember(state.data.days, state.subjectColors) {
-        (state.data.days.flatMap { it.lessons }.map { it.discipline } + state.subjectColors.keys)
-            .filter { it.isNotBlank() }
-            .distinct()
-            .sorted()
+    val context = LocalContext.current
+    val notificationPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            GradeNotifier.ensureChannel(context)
+            viewModel.setGradeNotifications(true)
+        } else {
+            viewModel.setGradeNotifications(false)
+            Toast.makeText(
+                context,
+                "Разрешите уведомления в настройках Android",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+    val onGradeNotificationsChange: (Boolean) -> Unit = { enabled ->
+        if (!enabled) {
+            viewModel.setGradeNotifications(false)
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            GradeNotifier.ensureChannel(context)
+            viewModel.setGradeNotifications(true)
+        }
     }
 
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(spring(dampingRatio = 0.85f, stiffness = 420f)),
         shape = MaterialTheme.shapes.extraLarge,
-        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow)
+        colors = CardDefaults.cardColors(
+            containerColor = colors.surfaceContainerLow,
+            contentColor = colors.onSurface
+        )
     ) {
         Column(
             modifier = Modifier
@@ -547,10 +655,10 @@ private fun ExtraSettingsCard(state: UiState, viewModel: AppViewModel) {
                 .padding(16.dp)
         ) {
             SettingSwitchRow(
-                title = "Плавающая панель навигации",
-                subtitle = "Капсула внизу экрана с перетаскиваемым индикатором",
-                checked = state.appearance.floatingNavBar,
-                onCheckedChange = viewModel::setFloatingNavBar
+                title = "Уведомления об оценках",
+                subtitle = "Сообщать о новых оценках, которые появились в дневнике",
+                checked = state.gradeNotifications,
+                onCheckedChange = onGradeNotificationsChange
             )
 
             SettingSwitchRow(
@@ -627,15 +735,60 @@ private fun ExtraSettingsCard(state: UiState, viewModel: AppViewModel) {
                 onCheckedChange = viewModel::setHideImportantTalk
             )
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(8.dp))
             HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
             Spacer(Modifier.height(12.dp))
 
             Text(
-                text = "Цвета предметов",
+                text = "Правки домашних заданий",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )
+            Text(
+                text = "Локальные правки хранятся только на этом устройстве",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = viewModel::clearAllHomeworkEdits,
+                enabled = state.homeworkEdits.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Text("Сбросить все правки Д/З (${state.homeworkEdits.size})")
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SubjectColorsCard(state: UiState, viewModel: AppViewModel) {
+    val colors = MaterialTheme.colorScheme
+    var colorDialogSubject by remember { mutableStateOf<String?>(null) }
+    val subjects = remember(state.data.days, state.subjectColors) {
+        (state.data.days.flatMap { it.lessons }.map { it.discipline } + state.subjectColors.keys)
+            .filter { it.isNotBlank() }
+            .distinct()
+            .sorted()
+    }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(spring(dampingRatio = 0.85f, stiffness = 420f)),
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(
+            containerColor = colors.surfaceContainerLow,
+            contentColor = colors.onSurface
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp)
+        ) {
             Text(
                 text = "Свои цвета для предметов; цвета оценок 5/4/3/2 не меняются",
                 style = MaterialTheme.typography.bodySmall,
@@ -691,30 +844,6 @@ private fun ExtraSettingsCard(state: UiState, viewModel: AppViewModel) {
                         Text("Сбросить все цвета предметов")
                     }
                 }
-            }
-
-            Spacer(Modifier.height(8.dp))
-            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
-            Spacer(Modifier.height(12.dp))
-
-            Text(
-                text = "Правки домашних заданий",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                text = "Локальные правки хранятся только на этом устройстве",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant
-            )
-            Spacer(Modifier.height(8.dp))
-            OutlinedButton(
-                onClick = viewModel::clearAllHomeworkEdits,
-                enabled = state.homeworkEdits.isNotEmpty(),
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Text("Сбросить все правки Д/З (${state.homeworkEdits.size})")
             }
         }
     }
@@ -782,7 +911,8 @@ private fun SettingSwitchRow(
     title: String,
     subtitle: String,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    enabled: Boolean = true
 ) {
     val colors = MaterialTheme.colorScheme
     Row(
@@ -795,7 +925,8 @@ private fun SettingSwitchRow(
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium
+                fontWeight = FontWeight.Medium,
+                color = if (enabled) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.6f)
             )
             Text(
                 text = subtitle,
@@ -804,7 +935,11 @@ private fun SettingSwitchRow(
             )
         }
         Spacer(Modifier.width(8.dp))
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        ExpressiveSwitch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            enabled = enabled
+        )
     }
 }
 
@@ -835,10 +970,11 @@ private fun SettingSliderRow(
                 color = colors.onSurfaceVariant
             )
         }
-        Slider(
+        M3ExpressiveSlider(
             value = value,
             onValueChange = onValueChange,
             valueRange = valueRange,
+            valueLabel = { valueLabel },
             modifier = Modifier.fillMaxWidth()
         )
     }
@@ -847,16 +983,20 @@ private fun SettingSliderRow(
 @Composable
 private fun AccountCard(state: UiState, child: Child?, user: UserInfo) {
     val colors = MaterialTheme.colorScheme
+    val appearance = LocalAppearance.current
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(spring(dampingRatio = 0.85f, stiffness = 420f)),
         shape = MaterialTheme.shapes.extraLarge,
-        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow)
+        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow, contentColor = colors.onSurface)
     ) {
         Column(Modifier.fillMaxWidth()) {
             AccountRow(
                 icon = Icons.Rounded.School,
                 title = "Учебное заведение",
-                value = child?.school?.takeIf { it.isNotBlank() } ?: "Не указано"
+                value = if (appearance.hideSchool) "•••••• •••••• ••••••••"
+                else child?.school?.takeIf { it.isNotBlank() } ?: "Не указано"
             )
             HorizontalDivider(
                 color = colors.outlineVariant.copy(alpha = 0.4f),
@@ -928,7 +1068,7 @@ private fun ActionsCard(
     val busy = state.isLoading || state.isRefreshing
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (state.isDemo) {
-            Button(
+            ExpressiveButton(
                 onClick = { viewModel.logout() },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -944,7 +1084,7 @@ private fun ActionsCard(
                 Text("Войти в реальный аккаунт", fontWeight = FontWeight.SemiBold)
             }
         }
-        FilledTonalButton(
+        ExpressiveFilledTonalButton(
             onClick = viewModel::refresh,
             enabled = !busy,
             modifier = Modifier
@@ -953,10 +1093,11 @@ private fun ActionsCard(
             shape = RoundedCornerShape(18.dp)
         ) {
             if (busy) {
-                CircularProgressIndicator(
+                M3CircularWavyLoader(
                     modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                    color = LocalContentColor.current
+                    size = 18.dp,
+                    color = LocalContentColor.current,
+                    trackColor = LocalContentColor.current.copy(alpha = 0.25f)
                 )
                 Spacer(Modifier.width(8.dp))
                 Text("Обновляем…", fontWeight = FontWeight.SemiBold)
@@ -973,7 +1114,7 @@ private fun ActionsCard(
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow)
+            colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow, contentColor = colors.onSurface)
         ) {
             Column {
                 Row(
@@ -997,7 +1138,7 @@ private fun ActionsCard(
                         )
                     }
                     Spacer(Modifier.width(8.dp))
-                    Switch(
+                    ExpressiveSwitch(
                         checked = state.autoUpdateCheck,
                         onCheckedChange = viewModel::setAutoUpdateCheck
                     )
@@ -1026,16 +1167,16 @@ private fun ActionsCard(
                                 state.updateDownloading -> "Скачивание… ${state.updateProgress}%"
                                 state.updateChecking -> "Проверяем…"
                                 state.updateReady -> "Обновление скачано — нажмите, чтобы установить"
-                                else -> "Текущая версия 1.5.4 · обновления с GitHub"
+                                else -> "Текущая версия 1.6.0 · обновления с GitHub"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant
                         )
                     }
                     if (state.updateChecking || state.updateDownloading) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp
+                        M3CircularWavyLoader(
+                            modifier = Modifier.size(20.dp),
+                            size = 20.dp
                         )
                     } else {
                         Icon(
@@ -1053,7 +1194,7 @@ private fun ActionsCard(
                 .clip(RoundedCornerShape(20.dp))
                 .clickable(onClick = onAbout),
             shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow)
+            colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow, contentColor = colors.onSurface)
         ) {
             Row(
                 modifier = Modifier
@@ -1070,7 +1211,7 @@ private fun ActionsCard(
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "Версия 1.5.4 · Material Design 3",
+                        text = "Версия 1.6.0 · Material Design 3",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant
                     )
@@ -1168,7 +1309,7 @@ private fun AboutDialog(onDismiss: () -> Unit) {
         text = {
             Column {
                 Text(
-                    text = "Версия 1.5.4 · Material Design 3",
+                    text = "Версия 1.6.0 · Material Design 3",
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold
                 )

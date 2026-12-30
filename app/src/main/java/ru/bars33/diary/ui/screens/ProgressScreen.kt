@@ -91,7 +91,6 @@ import ru.bars33.diary.ui.components.ErrorBanner
 import ru.bars33.diary.ui.components.GradeBadge
 import ru.bars33.diary.ui.components.LoadingState
 import ru.bars33.diary.ui.components.MetaText
-import ru.bars33.diary.ui.components.SubjectColorPicker
 import ru.bars33.diary.ui.components.TextWithLinks
 import ru.bars33.diary.ui.components.WeekSwitcher
 import ru.bars33.diary.ui.components.formatAverage
@@ -307,7 +306,8 @@ private fun ProgressContent(
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = MaterialTheme.shapes.extraLarge,
-                        color = colors.surfaceContainerLow
+                        color = colors.surfaceContainerLow,
+                        contentColor = colors.onSurface
                     ) {
                         EmptyState(
                             icon = Icons.Rounded.EventNote,
@@ -399,7 +399,8 @@ private fun ProgressContent(
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = MaterialTheme.shapes.extraLarge,
-                        color = colors.surfaceContainerLow
+                        color = colors.surfaceContainerLow,
+                        contentColor = colors.onSurface
                     ) {
                         EmptyState(
                             icon = Icons.Rounded.EventNote,
@@ -522,7 +523,7 @@ private fun SubjectAverageCard(
 }
 
 @Composable
-private fun SubjectSheetContent(
+internal fun SubjectSheetContent(
     subject: String,
     state: UiState,
     viewModel: AppViewModel,
@@ -578,14 +579,6 @@ private fun SubjectSheetContent(
                 )
             }
         }
-
-        Spacer(Modifier.height(14.dp))
-        SubjectColorPicker(
-            subject = subject,
-            selectedColor = state.subjectColors[subject],
-            onPick = { color -> viewModel.setSubjectColor(subject, color) },
-            onReset = { viewModel.resetSubjectColor(subject) }
-        )
 
         Spacer(Modifier.height(10.dp))
         HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
@@ -752,7 +745,8 @@ private fun TotalsCard(totals: TotalsInfo) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.extraLarge,
-        color = colors.surfaceContainerLow
+        color = colors.surfaceContainerLow,
+        contentColor = colors.onSurface
     ) {
         Column(
             modifier = Modifier

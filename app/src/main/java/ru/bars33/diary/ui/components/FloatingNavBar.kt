@@ -8,8 +8,10 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -32,10 +35,14 @@ import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.rounded.Assignment
 import androidx.compose.material.icons.rounded.Insights
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -57,6 +64,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import ru.bars33.diary.ui.DockAction
+import ru.bars33.diary.ui.DockStyle
 import ru.bars33.diary.ui.LocalAppearance
 import ru.bars33.diary.ui.MainTab
 import ru.bars33.diary.ui.nearestTabIndex
@@ -67,40 +76,62 @@ private const val BAR_HEIGHT_DP = 72f
 private const val INDICATOR_HEIGHT_DP = 56f
 
 /**
- * Плавающая капсульная панель навигации.
- *
- * Индикатор-капсула можно перетаскивать по панели: он следует за пальцем, слегка
- * увеличивается, не выходит за края панели; подсвеченная вкладка меняется сразу,
- * с лёгкой вибрацией. При отпускании индикатор плавно встаёт под ближайшую
- * вкладку и открывает её экран. При обычном нажатии индикатор плавно переезжает
- * от прежней вкладки к выбранной, а цвет и размер иконок анимируются.
+ * Плавающая нижняя панель навигации. Поддерживает два стиля из настроек:
+ *  - «Сегменты»: перетаскиваемый индикатор-капсула (как раньше);
+ *  - «Капсула»: компактная панель вкладок и отдельная круглая кнопка действия
+ *    (настройки, обновить, верхнее меню).
  */
 @Composable
 fun FloatingNavBar(
     selected: MainTab,
     onSelect: (MainTab) -> Unit,
+    modifier: Modifier = Modifier,
+    tabs: List<MainTab> = MainTab.entries,
+    onAction: (() -> Unit)? = null
+) {
+    val appearance = LocalAppearance.current
+    val visibleTabs = tabs.ifEmpty { MainTab.entries }
+    when (appearance.dockStyle) {
+        DockStyle.SEGMENTS -> SegmentsDock(
+            selected = selected,
+            onSelect = onSelect,
+            tabs = visibleTabs,
+            modifier = modifier
+        )
+        DockStyle.CAPSULE -> CapsuleDock(
+            selected = selected,
+            onSelect = onSelect,
+            tabs = visibleTabs,
+            onAction = onAction,
+            modifier = modifier
+        )
+    }
+}
+
+@Composable
+private fun SegmentsDock(
+    selected: MainTab,
+    onSelect: (MainTab) -> Unit,
+    tabs: List<MainTab>,
     modifier: Modifier = Modifier
 ) {
-    val tabs = MainTab.entries
-    val selectedTabIndex = tabs.indexOf(selected).coerceAtLeast(0)
+    val appearance = LocalAppearance.current
+    val effectiveSelected = selected.takeIf { it in tabs } ?: tabs.first()
+    val selectedTabIndex = tabs.indexOf(effectiveSelected).coerceAtLeast(0)
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
-    // Цвета берутся из темы: панель подстраивается под динамическую палитру Material You
-    // и под выбранную светлую/тёмную тему.
-    val durationMs = LocalAppearance.current.animationSpeed.durationMs
+    val durationMs = appearance.animationSpeed.durationMs
     val colors = MaterialTheme.colorScheme
-    val panelColor = colors.surfaceContainerHigh
-    val indicatorColor = colors.secondaryContainer
+    val shape = RoundedCornerShape(BAR_HEIGHT_DP.dp)
+    val panelColor = colors.surfaceContainerHigh.copy(alpha = appearance.dockOpacity)
+    val indicatorColor = colors.secondaryContainer.copy(alpha = appearance.dockOpacity)
     val selectedContent = colors.onSecondaryContainer
     val unselectedContent = colors.onSurfaceVariant
+    val glass = appearance.liquidGlass
 
     var dragging by remember { mutableStateOf(false) }
-    // Вкладка под пальцем во время перетаскивания.
     var dragIndex by remember { mutableStateOf<Int?>(null) }
-    // Вкладка, к которой индикатор едет после отпускания, пока состояние вкладки не догонит его.
     var pendingIndex by remember { mutableStateOf<Int?>(null) }
-    // Индекс, под которым показывается подсветка: под пальцем при перетаскивании,
-    // затем целевая вкладка, затем выбранная вкладка из состояния.
     val displayIndex = dragIndex ?: pendingIndex ?: selectedTabIndex
     val indicatorScale by animateFloatAsState(
         targetValue = if (dragging) 1.08f else 1f,
@@ -115,24 +146,22 @@ fun FloatingNavBar(
         modifier = modifier
             .fillMaxWidth()
             .height(BAR_HEIGHT_DP.dp)
-            .clip(RoundedCornerShape(BAR_HEIGHT_DP.dp))
+            .clip(shape)
             .background(panelColor)
+            .liquidGlassEdge(shape, glass)
     ) {
         val widthPx = constraints.maxWidth.toFloat()
         val itemWidth = widthPx / tabs.size
         val indicatorWidth = (itemWidth - with(density) { 8.dp.toPx() }).coerceAtLeast(1f)
 
-        // Позиция индикатора в пикселях. Обновляется синхронно при перетаскивании
-        // (без корутин на каждое движение пальца) и анимируется пружиной при отпускании.
-        var indicatorCenter by remember(widthPx) {
+        var indicatorCenter by remember(widthPx, tabs.size) {
             mutableFloatStateOf(itemWidth * (selectedTabIndex + 0.5f))
         }
 
-        LaunchedEffect(displayIndex, dragging, widthPx, durationMs) {
+        LaunchedEffect(displayIndex, dragging, widthPx, durationMs, tabs.size) {
             if (!dragging) {
                 val target = itemWidth * (displayIndex + 0.5f)
                 if (durationMs <= 0) {
-                    // Скорость анимаций = 0 → индикатор переезжает мгновенно.
                     indicatorCenter = target
                 } else {
                     animate(
@@ -147,7 +176,6 @@ fun FloatingNavBar(
             }
         }
 
-        // Сбрасываем ожидающую вкладку, когда состояние вкладки догнало её.
         LaunchedEffect(selectedTabIndex, pendingIndex) {
             if (pendingIndex != null && selectedTabIndex == pendingIndex) pendingIndex = null
         }
@@ -166,7 +194,7 @@ fun FloatingNavBar(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(widthPx, itemWidth, indicatorWidth) {
+                .pointerInput(widthPx, itemWidth, indicatorWidth, tabs) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val touchSlop = viewConfiguration.touchSlop
@@ -180,8 +208,6 @@ fun FloatingNavBar(
                                 if (dragStarted) {
                                     finishDrag()
                                 } else {
-                                    // Обычное нажатие: не переставляем индикатор под палец,
-                                    // а даём ему плавно переехать к выбранной вкладке.
                                     val index = ((down.position.x / itemWidth).toInt())
                                         .coerceIn(0, tabs.lastIndex)
                                     onSelect(tabs[index])
@@ -197,7 +223,9 @@ fun FloatingNavBar(
                                 indicatorCenter = change.position.x.coerceIn(minCenter, maxCenter)
                                 dragIndex = ((change.position.x / itemWidth).toInt())
                                     .coerceIn(0, tabs.lastIndex)
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                if (appearance.haptics) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
                             }
 
                             if (dragStarted) {
@@ -210,7 +238,9 @@ fun FloatingNavBar(
                                         .coerceIn(0, tabs.lastIndex)
                                     if (index != dragIndex) {
                                         dragIndex = index
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        if (appearance.haptics) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
                                     }
                                 }
                                 change.consume()
@@ -219,7 +249,6 @@ fun FloatingNavBar(
                     }
                 }
         ) {
-            // Индикатор-капсула: чуть светлее панели.
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
@@ -234,7 +263,6 @@ fun FloatingNavBar(
                     .background(indicatorColor)
             )
 
-            // Иконки и подписи вкладок.
             Row(
                 modifier = Modifier.fillMaxSize(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
@@ -250,14 +278,13 @@ fun FloatingNavBar(
                     )
                     val iconScale by animateFloatAsState(
                         targetValue = if (active) 1.08f else 0.92f,
-                        animationSpec = tween(
-                            durationMillis = animMs,
-                            easing = FastOutSlowInEasing
-                        ),
+                        animationSpec = tween(durationMillis = animMs, easing = FastOutSlowInEasing),
                         label = "floatingTabIconScale"
                     )
                     Column(
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
@@ -282,6 +309,127 @@ fun FloatingNavBar(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CapsuleDock(
+    selected: MainTab,
+    onSelect: (MainTab) -> Unit,
+    tabs: List<MainTab>,
+    onAction: (() -> Unit)?,
+    modifier: Modifier = Modifier
+) {
+    val appearance = LocalAppearance.current
+    val colors = MaterialTheme.colorScheme
+    val haptics = LocalHapticFeedback.current
+    val pillShape = RoundedCornerShape(64.dp)
+    val glass = appearance.liquidGlass
+    val showAction = appearance.dockAction != DockAction.NONE
+    val actionIcon: ImageVector = when (appearance.dockAction) {
+        DockAction.REFRESH -> Icons.Rounded.Refresh
+        DockAction.MENU -> Icons.Rounded.KeyboardArrowDown
+        else -> Icons.Rounded.Settings
+    }
+
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .height(64.dp)
+                .clip(pillShape)
+                .background(colors.surfaceContainerHigh.copy(alpha = appearance.dockOpacity))
+                .liquidGlassEdge(pillShape, glass)
+                .padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceEvenly
+        ) {
+            tabs.forEach { tab ->
+                val active = tab == selected
+                val animMs = (appearance.animationSpeed.durationMs / 2).coerceAtLeast(1)
+                val contentColor by animateColorAsState(
+                    targetValue = if (active) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                    animationSpec = tween(animMs),
+                    label = "capsuleTabColor"
+                )
+                val bg by animateColorAsState(
+                    targetValue = if (active) colors.primaryContainer else colors.primaryContainer.copy(alpha = 0f),
+                    animationSpec = tween(animMs),
+                    label = "capsuleTabBg"
+                )
+                val iconScale by animateFloatAsState(
+                    targetValue = if (active) 1.1f else 1f,
+                    animationSpec = spring(dampingRatio = 0.6f, stiffness = 600f),
+                    label = "capsuleTabScale"
+                )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(bg)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) {
+                            if (!active && appearance.haptics) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                            onSelect(tab)
+                        },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = floatingTabIcon(tab, active),
+                        contentDescription = tab.label,
+                        tint = contentColor,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .graphicsLayer {
+                                scaleX = iconScale
+                                scaleY = iconScale
+                            }
+                    )
+                    Text(
+                        text = tab.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = contentColor,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+
+        if (showAction) {
+            Surface(
+                onClick = { onAction?.invoke() },
+                modifier = Modifier
+                    .size(64.dp)
+                    .liquidGlassEdge(CircleShape, glass),
+                shape = CircleShape,
+                color = colors.primaryContainer.copy(alpha = appearance.dockOpacity),
+                contentColor = colors.onPrimaryContainer
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = actionIcon,
+                        contentDescription = when (appearance.dockAction) {
+                            DockAction.REFRESH -> "Обновить"
+                            DockAction.MENU -> "Открыть меню"
+                            else -> "Настройки"
+                        },
+                        modifier = Modifier.size(26.dp)
+                    )
                 }
             }
         }

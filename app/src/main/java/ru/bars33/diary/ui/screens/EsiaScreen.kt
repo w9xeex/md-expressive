@@ -317,7 +317,8 @@ fun EsiaScreen(state: UiState, viewModel: AppViewModel) {
                 ) {
                     Surface(
                         shape = RoundedCornerShape(24.dp),
-                        color = colors.surfaceContainerHigh
+                        color = colors.surfaceContainerHigh,
+                        contentColor = colors.onSurface
                     ) {
                         Column(
                             modifier = Modifier.padding(horizontal = 28.dp, vertical = 24.dp),

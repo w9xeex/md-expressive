@@ -377,7 +377,8 @@ private fun HomeworkContent(
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = MaterialTheme.shapes.extraLarge,
-                    color = colors.surfaceContainerLow
+                    color = colors.surfaceContainerLow,
+                    contentColor = colors.onSurface
                 ) {
                     EmptyState(
                         icon = info.icon,

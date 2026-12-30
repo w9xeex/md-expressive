@@ -1,5 +1,6 @@
 package ru.bars33.diary.ui.components
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -59,6 +60,7 @@ import ru.bars33.diary.data.RU_LOCALE
 import ru.bars33.diary.data.markNumber
 import ru.bars33.diary.data.relativeWeekLabel
 import ru.bars33.diary.data.weekRangeLabel
+import ru.bars33.diary.ui.LocalAppearance
 import ru.bars33.diary.ui.LocalSubjectColors
 import java.time.LocalDate
 
@@ -130,7 +132,15 @@ fun GradeBadge(
     modifier: Modifier = Modifier,
     size: Dp = 36.dp
 ) {
-    val tone = gradeColors(mark)
+    val hidden = LocalAppearance.current.hideMarks
+    val tone = if (hidden) {
+        ToneColors(
+            MaterialTheme.colorScheme.secondaryContainer,
+            MaterialTheme.colorScheme.onSecondaryContainer
+        )
+    } else {
+        gradeColors(mark)
+    }
     val fontSize = when {
         size >= 48.dp -> 20.sp
         size >= 40.dp -> 16.sp
@@ -140,12 +150,13 @@ fun GradeBadge(
     Box(
         modifier = modifier
             .defaultMinSize(minWidth = size, minHeight = size)
+            .animateContentSize()
             .clip(RoundedCornerShape(12.dp))
             .background(tone.container),
         contentAlignment = Alignment.Center
     ) {
         Text(
-            text = mark.trim().uppercase(RU_LOCALE),
+            text = if (hidden) "•" else mark.trim().uppercase(RU_LOCALE),
             color = tone.content,
             fontSize = fontSize,
             fontWeight = FontWeight.Bold,
@@ -167,7 +178,8 @@ fun WeekSwitcher(
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.extraLarge,
-        color = MaterialTheme.colorScheme.surfaceContainerLow
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
@@ -177,7 +189,7 @@ fun WeekSwitcher(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                FilledTonalIconButton(
+                ExpressiveFilledTonalIconButton(
                     onClick = onPrevious,
                     modifier = Modifier.size(44.dp)
                 ) {
@@ -199,7 +211,7 @@ fun WeekSwitcher(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                FilledTonalIconButton(
+                ExpressiveFilledTonalIconButton(
                     onClick = onNext,
                     modifier = Modifier.size(44.dp)
                 ) {
@@ -281,8 +293,17 @@ fun LoadingState(
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        CircularProgressIndicator(strokeWidth = 3.dp)
-        Spacer(Modifier.height(16.dp))
+        ExpressiveContainedLoadingIndicator(
+            containerSize = 56.dp,
+            indicatorSize = 44.dp
+        )
+        Spacer(Modifier.height(12.dp))
+        M3WavyProgressIndicator(
+            progress = 1f,
+            modifier = Modifier.width(150.dp),
+            isAnimated = true
+        )
+        Spacer(Modifier.height(12.dp))
         Text(
             text = text,
             style = MaterialTheme.typography.bodyMedium,
@@ -347,6 +368,7 @@ fun ChildSelector(
 ) {
     if (children.size <= 1) return
     var expanded by remember { mutableStateOf(false) }
+    val appearance = LocalAppearance.current
     val selected = children.getOrNull(selectedIndex) ?: children.first()
 
     Box(modifier = modifier.fillMaxWidth()) {
@@ -367,7 +389,8 @@ fun ChildSelector(
                     color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.75f)
                 )
                 Text(
-                    text = selected.name.ifBlank { "Ученик ${selectedIndex + 1}" },
+                    text = if (appearance.hideName) "•••• •••••"
+                    else selected.name.ifBlank { "Ученик ${selectedIndex + 1}" },
                     style = MaterialTheme.typography.titleSmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis

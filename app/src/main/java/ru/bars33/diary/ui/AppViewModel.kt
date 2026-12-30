@@ -22,10 +22,14 @@ import ru.bars33.diary.data.BarsApi
 import ru.bars33.diary.data.AvatarStore
 import ru.bars33.diary.data.DemoData
 import ru.bars33.diary.data.DiaryDay
+import ru.bars33.diary.data.FontStore
+import ru.bars33.diary.data.GradeNotifier
+import ru.bars33.diary.data.MarkEvent
 import ru.bars33.diary.data.PeriodMark
 import ru.bars33.diary.data.UpdateChecker
 import ru.bars33.diary.data.UpdateInfo
 import ru.bars33.diary.data.WeekData
+import ru.bars33.diary.data.collectMarkEvents
 import ru.bars33.diary.data.coerceVisibleDay
 import ru.bars33.diary.data.colorToHex
 import ru.bars33.diary.data.endOfWeek
@@ -33,6 +37,9 @@ import ru.bars33.diary.data.isNewerVersion
 import ru.bars33.diary.data.parseHexColor
 import ru.bars33.diary.data.periodStart
 import ru.bars33.diary.data.startOfWeek
+import ru.bars33.diary.ui.components.SnowShape
+import ru.bars33.diary.util.AppIconManager
+import ru.bars33.diary.util.AppIconOption
 import java.io.File
 import java.time.LocalDate
 
@@ -47,10 +54,17 @@ enum class ThemeMode(val storageKey: String, val label: String) {
 }
 
 enum class MainTab(val label: String) {
-    DIARY("Дневник"),
+    DIARY("Главное меню"),
     PROGRESS("Успеваемость"),
     HOMEWORK("Задания"),
     PROFILE("Профиль")
+}
+
+/** Вкладки нижней панели из сохранённой строки; минимум две, по умолчанию все. */
+fun parseDockTabs(raw: String): List<MainTab> {
+    val parsed = raw.split(',').mapNotNull { key -> MainTab.entries.firstOrNull { it.name == key } }.distinct()
+    val result = if (parsed.size >= 1) parsed else MainTab.entries
+    return if (result.size == 1) MainTab.entries else result
 }
 
 /** Режим вкладки «Успеваемость»: средние баллы по предметам или итоговые оценки за периоды. */
@@ -86,8 +100,9 @@ data class UiState(
     // ---- Цвета предметов, аватарка, секции профиля, период для оценок ----
     val subjectColors: Map<String, Int> = emptyMap(),
     val avatarPath: String? = null,
-    val appearanceExpanded: Boolean = true,
-    val extraExpanded: Boolean = true,
+    val appearanceExpanded: Boolean = false,
+    val extraExpanded: Boolean = false,
+    val gradeNotifications: Boolean = false,
     val periodDays: List<DiaryDay> = emptyList(),
     /** Все оценки текущего периода (триместра/четверти) из `/rest/lessons_scores`. */
     val periodMarks: List<PeriodMark> = emptyList(),
@@ -105,7 +120,9 @@ data class UiState(
     val updateReady: Boolean = false,
     val updateApkPath: String? = null,
     val updateError: String? = null,
-    val updateMessage: String? = null
+    val updateMessage: String? = null,
+    /** Приветственный онбординг с подсказками по жестам. */
+    val showOnboarding: Boolean = false
 )
 
 class AppViewModel(application: Application) : AndroidViewModel(application) {
@@ -129,19 +146,59 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             avatarPath = prefs.avatarPath.takeIf { it.isNotBlank() },
             appearanceExpanded = prefs.appearanceExpanded,
             extraExpanded = prefs.extraExpanded,
+            gradeNotifications = prefs.gradeNotifications,
             autoUpdateCheck = prefs.autoUpdateCheck,
-            appearance = AppearanceSettings(
-                hideWeekends = prefs.hideWeekends,
-                fontScale = prefs.fontScale,
-                compactCards = prefs.compactCards,
-                cornerRadiusDp = prefs.cornerRadiusDp,
-                showLessonTopics = prefs.showLessonTopics,
-                animationSpeed = AnimationSpeed.from(prefs.animationSpeed),
-                hideImportantTalk = prefs.hideImportantTalk,
-                floatingNavBar = prefs.floatingNavBar,
-                showWeekAverage = prefs.showWeekAverage
-            )
+            showOnboarding = !prefs.onboardingShown,
+            appearance = loadAppearance()
         )
+    )
+
+    private fun loadAppearance(): AppearanceSettings = AppearanceSettings(
+        hideWeekends = prefs.hideWeekends,
+        fontScale = prefs.fontScale,
+        compactCards = prefs.compactCards,
+        cornerRadiusDp = prefs.cornerRadiusDp,
+        showLessonTopics = prefs.showLessonTopics,
+        animationSpeed = AnimationSpeed.from(prefs.animationSpeed),
+        hideImportantTalk = prefs.hideImportantTalk,
+        floatingNavBar = prefs.floatingNavBar,
+        showWeekAverage = prefs.showWeekAverage,
+        accentId = prefs.accentId,
+        customAccentArgb = prefs.customAccentArgb,
+        amoledBlack = prefs.amoledBlack,
+        themeReveal = prefs.themeReveal,
+        wallpaperPath = prefs.wallpaperPath.takeIf { it.isNotBlank() },
+        wallpaperDarken = prefs.wallpaperDarken,
+        wallpaperBlur = prefs.wallpaperBlur,
+        cardOpacity = prefs.cardOpacity,
+        dockOpacity = prefs.dockOpacity,
+        liquidGlass = prefs.liquidGlass,
+        fontId = prefs.fontId,
+        fontBoldness = prefs.fontBoldness,
+        customFontPath = prefs.customFontPath.takeIf { it.isNotBlank() },
+        customFontName = prefs.customFontName,
+        dockStyle = DockStyle.from(prefs.dockStyle),
+        dockAction = DockAction.from(prefs.dockAction),
+        dockTabs = parseDockTabs(prefs.dockTabs),
+        startTab = MainTab.entries.firstOrNull { it.name == prefs.startTab } ?: MainTab.DIARY,
+        showTopMenu = prefs.showTopMenu,
+        snowMode = SnowSetting.from(prefs.snowMode),
+        snowShape = SnowShape.fromKey(prefs.snowShape),
+        snowCount = prefs.snowCount,
+        snowSpeed = prefs.snowSpeed,
+        snowWind = prefs.snowWind,
+        snowSize = prefs.snowSize,
+        snowOverCards = prefs.snowOverCards,
+        springPhysics = prefs.springPhysics,
+        haptics = prefs.hapticsEnabled,
+        privacyEnabled = prefs.privacyEnabled,
+        privacyHideName = prefs.privacyHideName,
+        privacyHideSchool = prefs.privacyHideSchool,
+        privacyHideLessons = prefs.privacyHideLessons,
+        privacyHideHomework = prefs.privacyHideHomework,
+        privacyHideMarks = prefs.privacyHideMarks,
+        appIconId = prefs.appIconId,
+        diaryBlocks = DiaryBlock.fromList(prefs.diaryBlocks)
     )
 
     private fun visibleDay(date: LocalDate): LocalDate =
@@ -167,6 +224,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                                 isDemo = false,
                                 user = user,
                                 selectedChild = 0,
+                                tab = _uiState.value.appearance.startTab,
                                 weekStart = now.startOfWeek(),
                                 selectedDay = visibleDay(now),
                                 data = WeekData(),
@@ -231,7 +289,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         isDemo = false,
                         user = user,
                         selectedChild = 0,
-                        tab = MainTab.DIARY,
+                        tab = _uiState.value.appearance.startTab,
                         weekStart = now.startOfWeek(),
                         selectedDay = visibleDay(now),
                         data = WeekData(),
@@ -282,7 +340,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 isDemo = true,
                 user = DemoData.user,
                 selectedChild = 0,
-                tab = MainTab.DIARY,
+                tab = _uiState.value.appearance.startTab,
                 weekStart = weekStart,
                 selectedDay = visibleDay(now),
                 data = demoData,
@@ -327,7 +385,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         isDemo = false,
                         user = user,
                         selectedChild = 0,
-                        tab = MainTab.DIARY,
+                        tab = _uiState.value.appearance.startTab,
                         weekStart = now.startOfWeek(),
                         selectedDay = visibleDay(now),
                         data = WeekData(),
@@ -424,6 +482,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     } else {
                         state
                     }
+                }
+                val updated = _uiState.value
+                // Уведомляем только по текущей неделе, чтобы не слать «новые» оценки при листании архива.
+                if (updated.phase == Phase.MAIN && !updated.isDemo &&
+                    updated.weekStart == weekStart && updated.selectedChild == requestChild &&
+                    weekStart == LocalDate.now().startOfWeek()
+                ) {
+                    trackNewMarks(child.id, data.days)
                 }
             } catch (e: ApiException) {
                 if (e.code == 401) {
@@ -533,7 +599,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setDynamicColor(enabled: Boolean) {
         prefs.dynamicColor = enabled
-        _uiState.update { it.copy(dynamicColor = enabled) }
+        if (enabled) prefs.accentId = "MONET"
+        _uiState.update {
+            it.copy(
+                dynamicColor = enabled,
+                appearance = if (enabled) it.appearance.copy(accentId = "MONET") else it.appearance
+            )
+        }
     }
 
     // ---- Дополнительные настройки оформления ----
@@ -588,6 +660,362 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun setShowWeekAverage(enabled: Boolean) {
         prefs.showWeekAverage = enabled
         _uiState.update { it.copy(appearance = it.appearance.copy(showWeekAverage = enabled)) }
+    }
+
+    // ---- Цвет, тема, обои ----
+
+    fun setAccent(accentId: String) {
+        prefs.accentId = accentId
+        _uiState.update { it.copy(appearance = it.appearance.copy(accentId = accentId)) }
+    }
+
+    fun setCustomAccent(argb: Int) {
+        prefs.customAccentArgb = argb
+        prefs.accentId = "CUSTOM"
+        _uiState.update {
+            it.copy(appearance = it.appearance.copy(customAccentArgb = argb, accentId = "CUSTOM"))
+        }
+    }
+
+    fun setAmoledBlack(enabled: Boolean) {
+        prefs.amoledBlack = enabled
+        _uiState.update { it.copy(appearance = it.appearance.copy(amoledBlack = enabled)) }
+    }
+
+    fun setThemeReveal(enabled: Boolean) {
+        prefs.themeReveal = enabled
+        _uiState.update { it.copy(appearance = it.appearance.copy(themeReveal = enabled)) }
+    }
+
+    fun setWallpaperFromUri(uri: Uri) {
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val saved = withContext(Dispatchers.IO) {
+                runCatching { ru.bars33.diary.data.WallpaperStore.save(app, uri) }.getOrNull()
+            }
+            if (saved != null) {
+                prefs.wallpaperPath = saved.absolutePath
+                _uiState.update {
+                    it.copy(
+                        appearance = it.appearance.copy(
+                            wallpaperPath = saved.absolutePath,
+                            accentId = if (it.appearance.accentId == "WALLPAPER") "WALLPAPER" else it.appearance.accentId
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun removeWallpaper() {
+        val app = getApplication<Application>()
+        ru.bars33.diary.data.WallpaperStore.remove(app)
+        prefs.wallpaperPath = ""
+        _uiState.update {
+            val next = if (it.appearance.accentId == "WALLPAPER") "MONET" else it.appearance.accentId
+            if (next != it.appearance.accentId) prefs.accentId = next
+            it.copy(appearance = it.appearance.copy(wallpaperPath = null, accentId = next))
+        }
+    }
+
+    fun setWallpaperDarken(value: Float) {
+        val v = value.coerceIn(0f, 0.85f)
+        prefs.wallpaperDarken = v
+        _uiState.update { it.copy(appearance = it.appearance.copy(wallpaperDarken = v)) }
+    }
+
+    fun setWallpaperBlur(value: Float) {
+        val v = value.coerceIn(0f, 30f)
+        prefs.wallpaperBlur = v
+        _uiState.update { it.copy(appearance = it.appearance.copy(wallpaperBlur = v)) }
+    }
+
+    fun setCardOpacity(value: Float) {
+        val v = value.coerceIn(0.35f, 1f)
+        prefs.cardOpacity = v
+        _uiState.update { it.copy(appearance = it.appearance.copy(cardOpacity = v)) }
+    }
+
+    fun setDockOpacity(value: Float) {
+        val v = value.coerceIn(0.35f, 1f)
+        prefs.dockOpacity = v
+        _uiState.update { it.copy(appearance = it.appearance.copy(dockOpacity = v)) }
+    }
+
+    fun setLiquidGlass(enabled: Boolean) {
+        prefs.liquidGlass = enabled
+        _uiState.update { it.copy(appearance = it.appearance.copy(liquidGlass = enabled)) }
+    }
+
+    // ---- Типографика ----
+
+    fun setFontId(id: String) {
+        prefs.fontId = id
+        _uiState.update { it.copy(appearance = it.appearance.copy(fontId = id)) }
+    }
+
+    fun setFontBoldness(level: Int) {
+        val v = level.coerceIn(0, 2)
+        prefs.fontBoldness = v
+        _uiState.update { it.copy(appearance = it.appearance.copy(fontBoldness = v)) }
+    }
+
+    /** Копирует выбранный пользователем TTF/OTF во внутреннюю память и применяет как шрифт. */
+    fun setCustomFontFromUri(uri: Uri) {
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val saved = withContext(Dispatchers.IO) {
+                runCatching { FontStore.save(app, uri) }.getOrNull()
+            }
+            if (saved == null) {
+                android.widget.Toast.makeText(
+                    app,
+                    "Не удалось открыть файл шрифта. Выберите TTF или OTF.",
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+                return@launch
+            }
+            prefs.customFontPath = saved.file.absolutePath
+            prefs.customFontName = saved.displayName
+            prefs.fontId = "custom"
+            _uiState.update {
+                it.copy(
+                    appearance = it.appearance.copy(
+                        fontId = "custom",
+                        customFontPath = saved.file.absolutePath,
+                        customFontName = saved.displayName
+                    )
+                )
+            }
+        }
+    }
+
+    fun removeCustomFont() {
+        val app = getApplication<Application>()
+        FontStore.remove(app)
+        prefs.customFontPath = ""
+        prefs.customFontName = ""
+        val nextFont = if (prefs.fontId == "custom") "system" else prefs.fontId
+        prefs.fontId = nextFont
+        _uiState.update {
+            it.copy(
+                appearance = it.appearance.copy(
+                    fontId = nextFont,
+                    customFontPath = null,
+                    customFontName = ""
+                )
+            )
+        }
+    }
+
+    // ---- Уведомления об оценках ----
+
+    fun setGradeNotifications(enabled: Boolean) {
+        prefs.gradeNotifications = enabled
+        _uiState.update { it.copy(gradeNotifications = enabled) }
+    }
+
+    /**
+     * Сравнивает оценки с сохранённым снимком. При первом запуске для ребёнка
+     * снимок только запоминается (без уведомлений), затем о новых оценках приходит уведомление.
+     */
+    private fun trackNewMarks(childId: String, days: List<DiaryDay>): List<MarkEvent> {
+        val events = collectMarkEvents(childId, days)
+        val seeded = prefs.marksSeededChildren
+        val known = prefs.knownMarkKeys
+        if (childId !in seeded) {
+            prefs.marksSeededChildren = seeded + childId
+            if (events.isNotEmpty()) prefs.knownMarkKeys = known + events.map { it.key }
+            return emptyList()
+        }
+        if (events.isEmpty()) return emptyList()
+        val currentKeys = events.map { it.key }.toSet()
+        val newEvents = events.filter { it.key !in known }
+        if (newEvents.isEmpty()) {
+            // Подчистим ключи, если сервер изменил нумерацию/значения, чтобы не было дублей.
+            if (!known.containsAll(currentKeys)) prefs.knownMarkKeys = known + currentKeys
+            return emptyList()
+        }
+        prefs.knownMarkKeys = known + currentKeys
+        if (prefs.gradeNotifications) {
+            GradeNotifier.notifyNewMarks(
+                context = getApplication(),
+                events = newEvents,
+                hideDetails = _uiState.value.appearance.hideMarks
+            )
+        }
+        return newEvents
+    }
+
+    // ---- Навигация ----
+
+    fun setDockStyle(style: DockStyle) {
+        prefs.dockStyle = style.storageKey
+        _uiState.update { it.copy(appearance = it.appearance.copy(dockStyle = style)) }
+    }
+
+    fun setDockAction(action: DockAction) {
+        prefs.dockAction = action.storageKey
+        _uiState.update { it.copy(appearance = it.appearance.copy(dockAction = action)) }
+    }
+
+    fun toggleDockTab(tab: MainTab) {
+        val current = _uiState.value.appearance.dockTabs
+        val next = if (tab in current) current - tab else current + tab
+        // На панели всегда остаётся минимум две вкладки.
+        if (next.size < 2) return
+        prefs.dockTabs = next.joinToString(",") { it.name }
+        _uiState.update { it.copy(appearance = it.appearance.copy(dockTabs = next)) }
+    }
+
+    fun setStartTab(tab: MainTab) {
+        prefs.startTab = tab.name
+        _uiState.update { it.copy(appearance = it.appearance.copy(startTab = tab)) }
+    }
+
+    fun setShowTopMenu(enabled: Boolean) {
+        prefs.showTopMenu = enabled
+        _uiState.update { it.copy(appearance = it.appearance.copy(showTopMenu = enabled)) }
+    }
+
+    // ---- Снег и атмосфера ----
+
+    fun setSnowMode(mode: SnowSetting) {
+        prefs.snowMode = mode.storageKey
+        _uiState.update { it.copy(appearance = it.appearance.copy(snowMode = mode)) }
+    }
+
+    fun setSnowShape(shape: SnowShape) {
+        prefs.snowShape = shape.key
+        _uiState.update { it.copy(appearance = it.appearance.copy(snowShape = shape)) }
+    }
+
+    fun setSnowCount(value: Int) {
+        val v = value.coerceIn(10, 150)
+        prefs.snowCount = v
+        _uiState.update { it.copy(appearance = it.appearance.copy(snowCount = v)) }
+    }
+
+    fun setSnowSpeed(value: Float) {
+        val v = value.coerceIn(15f, 180f)
+        prefs.snowSpeed = v
+        _uiState.update { it.copy(appearance = it.appearance.copy(snowSpeed = v)) }
+    }
+
+    fun setSnowWind(value: Float) {
+        val v = value.coerceIn(-80f, 120f)
+        prefs.snowWind = v
+        _uiState.update { it.copy(appearance = it.appearance.copy(snowWind = v)) }
+    }
+
+    fun setSnowSize(value: Float) {
+        val v = value.coerceIn(0.5f, 2f)
+        prefs.snowSize = v
+        _uiState.update { it.copy(appearance = it.appearance.copy(snowSize = v)) }
+    }
+
+    fun setSnowOverCards(enabled: Boolean) {
+        prefs.snowOverCards = enabled
+        _uiState.update { it.copy(appearance = it.appearance.copy(snowOverCards = enabled)) }
+    }
+
+    // ---- Анимации и тактильность ----
+
+    fun setSpringPhysics(enabled: Boolean) {
+        prefs.springPhysics = enabled
+        _uiState.update { it.copy(appearance = it.appearance.copy(springPhysics = enabled)) }
+    }
+
+    fun setHaptics(enabled: Boolean) {
+        prefs.hapticsEnabled = enabled
+        _uiState.update { it.copy(appearance = it.appearance.copy(haptics = enabled)) }
+    }
+
+    // ---- Приватность ----
+
+    fun setPrivacyEnabled(enabled: Boolean) {
+        prefs.privacyEnabled = enabled
+        _uiState.update { it.copy(appearance = it.appearance.copy(privacyEnabled = enabled)) }
+    }
+
+    fun setPrivacyHideName(enabled: Boolean) {
+        prefs.privacyHideName = enabled
+        _uiState.update { it.copy(appearance = it.appearance.copy(privacyHideName = enabled)) }
+    }
+
+    fun setPrivacyHideSchool(enabled: Boolean) {
+        prefs.privacyHideSchool = enabled
+        _uiState.update { it.copy(appearance = it.appearance.copy(privacyHideSchool = enabled)) }
+    }
+
+    fun setPrivacyHideLessons(enabled: Boolean) {
+        prefs.privacyHideLessons = enabled
+        _uiState.update { it.copy(appearance = it.appearance.copy(privacyHideLessons = enabled)) }
+    }
+
+    fun setPrivacyHideHomework(enabled: Boolean) {
+        prefs.privacyHideHomework = enabled
+        _uiState.update { it.copy(appearance = it.appearance.copy(privacyHideHomework = enabled)) }
+    }
+
+    fun setPrivacyHideMarks(enabled: Boolean) {
+        prefs.privacyHideMarks = enabled
+        _uiState.update { it.copy(appearance = it.appearance.copy(privacyHideMarks = enabled)) }
+    }
+
+    /** Применяет один из быстрых пресетов приватности. */
+    fun applyPrivacyPreset(preset: PrivacyPreset) {
+        val enabled = preset != PrivacyPreset.OFF
+        val hideAll = preset == PrivacyPreset.HIDE_ALL
+        val hideMarks = preset == PrivacyPreset.HIDE_MARKS || hideAll
+        val hideName = enabled
+        val hideSchool = enabled
+        prefs.privacyEnabled = enabled
+        prefs.privacyHideName = hideName
+        prefs.privacyHideSchool = hideSchool
+        prefs.privacyHideMarks = hideMarks
+        prefs.privacyHideLessons = hideAll
+        prefs.privacyHideHomework = hideAll
+        _uiState.update {
+            it.copy(
+                appearance = it.appearance.copy(
+                    privacyEnabled = enabled,
+                    privacyHideName = hideName,
+                    privacyHideSchool = hideSchool,
+                    privacyHideMarks = hideMarks,
+                    privacyHideLessons = hideAll,
+                    privacyHideHomework = hideAll
+                )
+            )
+        }
+    }
+
+    // ---- Иконка и блоки главной ----
+
+    fun setAppIcon(option: AppIconOption) {
+        val app = getApplication<Application>()
+        AppIconManager.setAppIcon(app, option)
+        prefs.appIconId = option.id
+        _uiState.update { it.copy(appearance = it.appearance.copy(appIconId = option.id)) }
+    }
+
+    fun moveDiaryBlock(from: Int, to: Int) {
+        val list = _uiState.value.appearance.diaryBlocks.toMutableList()
+        if (from !in list.indices || to !in list.indices || from == to) return
+        val item = list.removeAt(from)
+        list.add(to, item)
+        prefs.diaryBlocks = DiaryBlock.encode(list)
+        _uiState.update { it.copy(appearance = it.appearance.copy(diaryBlocks = list)) }
+    }
+
+    fun resetDiaryBlocks() {
+        prefs.diaryBlocks = DiaryBlock.encode(DiaryBlock.defaultOrder)
+        _uiState.update { it.copy(appearance = it.appearance.copy(diaryBlocks = DiaryBlock.defaultOrder)) }
+    }
+
+    fun dismissOnboarding() {
+        prefs.onboardingShown = true
+        _uiState.update { it.copy(showOnboarding = false) }
     }
 
     /** Открывает диалог редактирования Д/З с предвыбранным предметом и днём. */
@@ -799,7 +1227,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Открывает «Дневник» на нужном дне и подсвечивает урок. */
+    /** Открывает «Главное меню» на нужном дне и подсвечивает урок. */
     fun openDiaryForLesson(date: LocalDate, lessonId: String) {
         _uiState.update {
             it.copy(
